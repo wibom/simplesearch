@@ -2,13 +2,13 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| #8 Windows check | user | 2026-11-27 | Run `dist/simplesearch-selftest.ps1` on Windows 5.1 (expect 81 cases; tool SHA-256 528631FC…), paste output back | #8 |
 | v1 implementation | agent | 2026-11-27 | Start #10 (progress, README, known limits; add paragraph-mark limit from #8) in a fresh session | #10 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: Windows 5.1 round 80/80 PASS (Server 2019, sv-SE): #8 tracked changes confirmed (12 cases)
 - 2026-11-27: #8 closed: tracked changes, each paragraph tested now + before (del/moveFrom vs ins/moveTo; ins-then-del text in neither); deleted/inserted paragraph marks not followed (known limit); Docker 75 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 68/68 PASS (Server 2019, sv-SE): #7 parts, properties, text boxes, field codes, Strict confirmed
 - 2026-11-27: #7 closed: headers, footers, footnotes, endnotes, comments, core props (title/subject/author/keywords; not app.xml), text box / field code / Strict cases; Docker 63 pass / 6 not run
