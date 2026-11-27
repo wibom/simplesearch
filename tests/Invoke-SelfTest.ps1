@@ -143,6 +143,20 @@ function Get-ScriptAst([string]$Path = $Tool) {
 
 # Static check: a script (the tool by default) must parse, and (when the parser knows them) use no
 # PowerShell 7-only syntax.
+# The released bytes: ASCII with Windows (CRLF) line endings, the form a Notepad paste or a copy to Windows keeps,
+# so the published SHA-256 still matches on the server. -> problems.
+function Test-ToolBytes([string]$Path = $Tool) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $bareLf = 0
+    $nonAscii = 0
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if ($bytes[$i] -gt 127) { $nonAscii++ }
+        elseif ($bytes[$i] -eq 10 -and ($i -eq 0 -or $bytes[$i - 1] -ne 13)) { $bareLf++ }
+    }
+    if ($bareLf -gt 0) { "$bareLf line(s) end in LF, not CRLF" }
+    if ($nonAscii -gt 0) { "$nonAscii non-ASCII byte(s)" }
+}
+
 function Test-ScriptSyntax([string]$Path = $Tool) {
     $parsed = Get-ScriptAst $Path
     $ast = $parsed.Ast
@@ -398,6 +412,7 @@ function Invoke-Case($Case, [string]$Base) {
 try {
     # Inside the try: whatever setup managed to create is undone in the finally, even if it then failed.
     & $runtimeFixtures -Root $FixtureRoot | ForEach-Object { Write-Output "note: $_" }
+    Write-Result 'tool file is ASCII with CRLF line endings (the published SHA-256 is of these bytes)' @(Test-ToolBytes)
     Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ScriptSyntax)
     # The generators run on the machine under test too (the bundle generates its fixtures there).
     $generatorProblems = @('New-Fixtures.ps1', 'New-RuntimeFixtures.ps1' | ForEach-Object {

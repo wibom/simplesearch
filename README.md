@@ -104,7 +104,9 @@ Copy `simplesearch.ps1` (and this README) to any directory, e.g. `C:\tools`. Not
 Get-FileHash C:\tools\simplesearch.ps1 -Algorithm SHA256
 ```
 
-Copy the file as it is; opening and saving it in an editor can change its bytes and so its hash.
+Copy the file as it is. It is published as plain ASCII with Windows (CRLF) line endings: copying it to
+Windows or pasting it into Notepad and saving keeps those bytes. Anything that changes the line endings
+(e.g. a checkout or transfer that turns them into LF) or the encoding changes the hash.
 
 **Unblock it.** A file that arrived by download, e-mail or from another computer may carry a
 "downloaded from the internet" mark. Under RemoteSigned, PowerShell then refuses to run it unless it is
