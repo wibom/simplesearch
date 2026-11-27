@@ -2,12 +2,13 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| `-Term:-Path` doesn't work | user | 2026-11-27 | Triage #12: fix in-session form, try `--`, or accept limit + fix ADR-0002 | #12 |
+| #12 Windows 5.1 check | user | 2026-11-27 | Paste `dist/simplesearch-selftest.ps1` (155.8 KB, sha256 B9DC0462…) on 5.1; if the `--` and session cases pass, close #12, else revisit ADR-0002 | #12 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: #12 built: `-Term:-Path` (session) and `-- -Path` (-File) both work; lone trailing `--` still a term; Docker 84 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 82/82 PASS (Server 2019, sv-SE): #10 progress delay confirmed (quick search: no bar; long: 8 updates in 3.1 s, one steady bar)
 - 2026-11-27: 5.1 round 81/81 PASS (#10); flicker seen → progress bar now only after 1 s of searching (quick/long cases)
 - 2026-11-27: #10 closed: throttled Write-Progress (case via in-process run), README.md, help examples checked against README; Docker 77 pass / 6 not run; review found `-Term:-Path` broken → #12
