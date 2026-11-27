@@ -141,6 +141,55 @@ Write-Fixture 'denied/locked/inner.txt' "needle`n"
 # longpath: a file with a ~300-character path goes under longpath/deep; after.txt shows the search goes on
 Write-Fixture 'longpath/after.txt' "needle`n"
 
+# encodings: the same Swedish line in every supported encoding. Lower-case words and upper-case letters,
+# so a search in either case must find each file only when it is decoded right.
+$swedish = 'r' + [char]0xE4 + 'ksm' + [char]0xF6 + 'rg' + [char]0xE5 + 's och ' + [char]0xC5 + [char]0xC4 + [char]0xD6
+$swedishLine = "first line`n$swedish`nlast line`n"
+function Write-EncodedFixture([string]$Relative, [string]$Text, [Text.Encoding]$Encoding, [byte[]]$Bom = @()) {
+    Write-BytesFixture $Relative ([byte[]]$Bom + $Encoding.GetBytes($Text))
+}
+Write-EncodedFixture 'encodings/cp1252.txt' $swedishLine ([Text.Encoding]::GetEncoding(1252))
+# the first byte that is not valid UTF-8 comes after 85 KB of ASCII, past the reader's 64 KB buffer: lines are
+# read as UTF-8 first, and the file must still be searched again from the start as Windows-1252
+Write-EncodedFixture 'encodings/cp1252-late.txt' (("plain ascii line`n" * 5000) + $swedishLine) ([Text.Encoding]::GetEncoding(1252))
+Write-EncodedFixture 'encodings/utf8.txt' $swedishLine $utf8NoBom
+Write-EncodedFixture 'encodings/utf8-bom.txt' $swedishLine $utf8NoBom @(0xEF, 0xBB, 0xBF)
+Write-EncodedFixture 'encodings/utf16le.txt' $swedishLine (New-Object Text.UnicodeEncoding($false, $false)) @(0xFF, 0xFE)
+Write-EncodedFixture 'encodings/utf16be.txt' $swedishLine (New-Object Text.UnicodeEncoding($true, $false)) @(0xFE, 0xFF)
+Write-EncodedFixture 'encodings/utf32le.txt' $swedishLine (New-Object Text.UTF32Encoding($false, $false)) @(0xFF, 0xFE, 0x00, 0x00)
+Write-EncodedFixture 'encodings/utf32be.txt' $swedishLine (New-Object Text.UTF32Encoding($true, $false)) @(0x00, 0x00, 0xFE, 0xFF)
+Write-Fixture 'encodings/other.txt' "nothing Swedish here`n"
+# an empty file, a BOM alone, and a file shorter than the UTF-32LE BOM it starts like: searched, no hit
+Write-BytesFixture 'encodings/empty.txt' @()
+Write-BytesFixture 'encodings/bom-only.txt' @(0xEF, 0xBB, 0xBF)
+Write-BytesFixture 'encodings/short.txt' @(0xFF, 0xFE, 0x00)
+
+# binary: a NUL byte in the first 8 KB (8192 bytes) without a BOM makes a file binary, whatever its name;
+# each file also holds the term in plain bytes. The last NUL that counts is at offset 8191; one at 8192 does not.
+$ascii = [Text.Encoding]::ASCII
+Write-Fixture 'binary/ok.txt' "needle`n"
+Write-BytesFixture 'binary/blob.bin' ([byte[]](0x7F, 0x45, 0x4C, 0x46, 0x02, 0x01, 0x00, 0x00) + $ascii.GetBytes("needle`n"))
+Write-BytesFixture 'binary/nul-at-8191.txt' ($ascii.GetBytes("needle`n" + ('x' * (8191 - 7))) + [byte[]](0x00) + $ascii.GetBytes("`n"))
+Write-BytesFixture 'binary/nul-at-8192.txt' ($ascii.GetBytes("needle`n" + ('x' * (8192 - 7))) + [byte[]](0x00) + $ascii.GetBytes("`n"))
+# UTF-16 without a BOM: its NULs make it binary (documented limit)
+Write-BytesFixture 'binary/utf16-no-bom.txt' ([Text.Encoding]::Unicode.GetBytes("needle`n"))
+
+# lines: 'cross' + 'over' on two lines, with every line ending (LF, CRLF, CR), also in UTF-16; 'one line' is a hit
+Write-Fixture 'lines/lf.txt' "the line ends with cross`nover starts the next`n"
+Write-Fixture 'lines/crlf.txt' "the line ends with cross`r`nover starts the next`r`n"
+Write-Fixture 'lines/cr.txt' "the line ends with cross`rover starts the next`r"
+Write-EncodedFixture 'lines/utf16.txt' "the line ends with cross`r`nover starts the next`r`n" (New-Object Text.UnicodeEncoding($false, $false)) @(0xFF, 0xFE)
+Write-Fixture 'lines/one.txt' "crossover on one line`n"
+
+# surrogate: UTF-16 text holding a lone surrogate (invalid, but seen in the wild) is still searched
+Write-BytesFixture 'surrogate/lone.txt' ([byte[]](0xFF, 0xFE, 0x00, 0xD8) + [Text.Encoding]::Unicode.GetBytes(" needle`n"))
+
+# nfd: composed (NFC) and decomposed (NFD, as macOS may save it) text; a search in one form finds the other
+$ring = [string][char]0x030A
+$diaeresis = [string][char]0x0308
+Write-Fixture 'nfd/decomposed.txt' ('en sm' + 'o' + $diaeresis + 'rga' + $ring + 's' + "`n")
+Write-Fixture 'nfd/composed.txt' ('k' + [char]0xE5 + 'ldolmar' + "`n")
+
 # word: Word documents built from raw WordprocessingML (exact control over runs)
 Write-WordFixture 'word/body.docx' ((New-Paragraph 'first paragraph') + (New-Paragraph 'some body text here'))
 Write-WordFixture 'word/macro.docm' (New-Paragraph 'macro body text') -ContentType $docmMainType
@@ -157,6 +206,9 @@ Write-WordFixture 'word/tabs.docx' ('<w:p><w:pPr><w:tabs><w:tab w:val="left" w:p
 # the main part is found by content type, whatever its name and name case; word/document.xml here is only a decoy
 Write-WordFixture 'word/odd.docx' (New-Paragraph 'oddly placed body') -PartName '/word/Main.XML' -ContentTypesPartName '/WORD/main.xml' `
     -ExtraEntries @{ 'word/document.xml' = "<w:document xmlns:w=""$wordNs""><w:body>$(New-Paragraph 'decoy body')</w:body></w:document>" }
+
+# nfd: a decomposed paragraph in a Word document
+Write-WordFixture 'nfd/decomposed.docx' (New-Paragraph ('ett sm' + 'o' + $diaeresis + 'rga' + $ring + 'sbord'))
 
 # word-bad: Word documents that cannot be searched (each holds the term in plain bytes), beside one that can
 $oleHead = [byte[]](0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1) + (New-Object byte[] 504)

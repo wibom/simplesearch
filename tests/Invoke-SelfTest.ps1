@@ -5,6 +5,7 @@
     Framework-free (no Pester). Runs the tool as a real command (a child PowerShell process, the same
     edition as this one) and compares only external behaviour: hits on stdout (order-insensitive),
     skipped items on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
+    -Only runs just the cases whose names match a wildcard pattern.
     Fixtures are generated afresh unless -UseExistingFixtures (the self-test bundle ships them prebuilt);
     fixtures a zip cannot hold (links, ACLs, attributes, long paths) are added at run time by
     New-RuntimeFixtures.ps1 and undone at the end. Cases marked OnlyOn another platform are not run (NOT RUN line).
@@ -16,7 +17,9 @@ param(
     [string]$Tool = (Join-Path (Split-Path -Parent $PSScriptRoot) 'simplesearch.ps1'),
     [string]$Cases = (Join-Path $PSScriptRoot 'Cases.psd1'),
     [string]$FixtureRoot = (Join-Path ([IO.Path]::GetTempPath()) 'simplesearch-fixtures'),
-    [switch]$UseExistingFixtures
+    [switch]$UseExistingFixtures,
+    # Run only the cases whose names match this wildcard pattern (e.g. 'encodings*'), for a quick loop.
+    [string]$Only = '*'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -258,6 +261,7 @@ try {
 
     $uncRoot = Get-UncFixtureRoot
     foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
+        if ($case.Name -notlike $Only) { continue }
         if ($case.OnlyOn -eq 'Windows' -and -not $onWindows) { Write-NotRun $case.Name 'Windows-only'; continue }
         if ($case.OnlyOn -eq 'Unix' -and $onWindows) { Write-NotRun $case.Name 'Unix-only'; continue }
         $base = $FixtureRoot

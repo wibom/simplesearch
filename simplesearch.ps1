@@ -7,6 +7,11 @@
     term is taken literally. Word documents (.docx, .docm) are searched by their text, one paragraph being
     one line; legacy .doc files and encrypted or damaged Word documents are skipped items. Hidden and system
     files are searched; Word's ~$ owner files are ignored.
+    Every other file is a text file, searched line by line, unless it looks binary: a NUL byte in its first
+    8 KB and no byte order mark (BOM). Binary files are skipped items, also when -Include names them.
+    Text files are read as UTF-8, UTF-16 or UTF-32 when they start with a BOM; without one, as UTF-8 if they
+    are valid UTF-8, else as Windows-1252. UTF-16 or UTF-32 without a BOM looks binary and is skipped.
+    Composed and decomposed letters (a-ring as one character, or a + combining ring) are the same letter.
     Junctions and symbolic links to directories (and other directory links, such as DFS links and
     OneDrive folders) are not followed; they are listed as skipped items.
 
@@ -83,6 +88,11 @@ function Get-SkipReason([System.Management.Automation.ErrorRecord]$ErrorRecord, 
     return (($e.Message -replace '[\r\n]+', ' ').Trim() -replace '\(', '[' -replace '\)', ']')
 }
 
+# Matching (inlined in the readers' loops: a function call per line costs ten times the search): the search
+# term, NFC-normalised once at start-up, within one line, NFC-normalised so composed and decomposed letters
+# (a-ring vs. a + combining ring) are the same; letter case ignored, culture-invariantly (OrdinalIgnoreCase).
+# Normalize() throws on a lone surrogate, which neither the decoders (they replace it) nor XmlReader yield.
+
 # A file opened for reading, shared read/write/delete: a file another program has open (e.g. a log being
 # written, a document open in Word) can still be read.
 function Open-SharedFile([string]$FilePath) {
@@ -90,16 +100,74 @@ function Open-SharedFile([string]$FilePath) {
         ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
 }
 
-function Test-TextFileContainsTerm([string]$FilePath, [string]$SearchTerm) {
-    $stream = Open-SharedFile $FilePath
-    $reader = New-Object System.IO.StreamReader($stream, (New-Object System.Text.UTF8Encoding($false)), $true)
+# Byte order marks -> encoding, longest first: UTF-32LE (FF FE 00 00) must win over UTF-16LE (FF FE).
+# The encodings have no preamble of their own (the reader starts after the BOM) and replace invalid input.
+$ByteOrderMarks = @(
+    @{ Bytes = [byte[]](0x00, 0x00, 0xFE, 0xFF); Encoding = (New-Object System.Text.UTF32Encoding($true, $false)) }
+    @{ Bytes = [byte[]](0xFF, 0xFE, 0x00, 0x00); Encoding = (New-Object System.Text.UTF32Encoding($false, $false)) }
+    @{ Bytes = [byte[]](0xEF, 0xBB, 0xBF); Encoding = (New-Object System.Text.UTF8Encoding($false)) }
+    @{ Bytes = [byte[]](0xFE, 0xFF); Encoding = (New-Object System.Text.UnicodeEncoding($true, $false)) }
+    @{ Bytes = [byte[]](0xFF, 0xFE); Encoding = (New-Object System.Text.UnicodeEncoding($false, $false)) }
+)
+# Without a BOM: strict UTF-8 (throws on invalid bytes), else Windows-1252 (decodes any byte).
+$StrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+$Windows1252 = [System.Text.Encoding]::GetEncoding(1252)
+
+# The BOM entry the file starts with, or $null.
+function Get-ByteOrderMark([byte[]]$Head, [int]$Count) {
+    foreach ($bom in $ByteOrderMarks) {
+        $b = $bom.Bytes
+        if ($Count -lt $b.Length) { continue }
+        $match = $true
+        for ($i = 0; $i -lt $b.Length; $i++) { if ($Head[$i] -ne $b[$i]) { $match = $false; break } }
+        if ($match) { return $bom }
+    }
+    return $null
+}
+
+# True when one line, decoded with $Encoding from byte $Offset on, holds the search term.
+function Test-DecodedLinesContainTerm([System.IO.Stream]$Stream, [long]$Offset, [System.Text.Encoding]$Encoding, [string]$SearchTerm) {
+    [void]$Stream.Seek($Offset, [System.IO.SeekOrigin]::Begin)
+    # leaveOpen: the caller owns the stream (a failed strict UTF-8 pass is retried on it).
+    $reader = New-Object System.IO.StreamReader($Stream, $Encoding, $false, 65536, $true)
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
-            if ($line.IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+            # Matching: see the note above Open-SharedFile.
+            if ($line.Normalize().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
         }
         return $false
     }
     finally { $reader.Dispose() }
+}
+
+# How much of a file's head is read to tell text from binary (git uses 8000 bytes).
+$BinaryCheckLength = 8192
+
+# Text reader. The head decides: a BOM -> text in that encoding (checked first: UTF-16/32 text holds NULs);
+# else a NUL byte in the first 8 KB -> binary (skipped item, so UTF-16 without a BOM is binary too); else
+# strict UTF-8, and when that fails, again from the start as Windows-1252. (A UTF-8 pass may return a hit
+# before reaching the invalid byte that makes the file 1252; only text holding valid UTF-8 multi-byte
+# sequences could make that a wrong hit, and Swedish 1252 text does not.)
+function Test-TextFileContainsTerm([string]$FilePath, [string]$SearchTerm) {
+    $stream = Open-SharedFile $FilePath
+    try {
+        $head = New-Object byte[] $BinaryCheckLength
+        $count = 0
+        while ($count -lt $head.Length) {
+            $n = $stream.Read($head, $count, $head.Length - $count)
+            if ($n -le 0) { break }
+            $count += $n
+        }
+        $bom = Get-ByteOrderMark $head $count
+        if ($bom) { return Test-DecodedLinesContainTerm $stream $bom.Bytes.Length $bom.Encoding $SearchTerm }
+        if ([Array]::IndexOf($head, [byte]0, 0, $count) -ge 0) { throw (New-Object System.IO.InvalidDataException 'binary') }
+        try { return Test-DecodedLinesContainTerm $stream 0 $StrictUtf8 $SearchTerm }
+        catch {
+            if (-not ((Get-InnerException $_) -is [System.Text.DecoderFallbackException])) { throw }
+        }
+        return Test-DecodedLinesContainTerm $stream 0 $Windows1252 $SearchTerm
+    }
+    finally { $stream.Dispose() }
 }
 
 # Word reader. Elements are matched by namespace + local name (DrawingML and Office Math have their own 't').
@@ -175,7 +243,8 @@ function Test-WordPartContainsTerm($Entry, [string]$SearchTerm) {
                 }
             }
             elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $inWordNamespace -and $reader.LocalName -eq 'p' -and $paragraphs.Count -gt 0) {
-                if ($paragraphs.Pop().ToString().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+                # Matching: see the note above Open-SharedFile.
+                if ($paragraphs.Pop().ToString().Normalize().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
             }
             [void]$reader.Read()
         }
@@ -342,6 +411,8 @@ if ($Version) {
 
 if ([string]::IsNullOrEmpty($Path)) { Exit-WithError 'no search root given' }
 if ([string]::IsNullOrEmpty($Term)) { Exit-WithError 'the search term is empty' }
+# A term that cannot be normalised (a lone surrogate) is searched as given.
+try { $Term = $Term.Normalize() } catch [ArgumentException] { }
 
 # Resolved through PowerShell (relative to the current location, PSDrives), and only on the file system.
 $rootPath = $null

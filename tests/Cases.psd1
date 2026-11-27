@@ -59,6 +59,32 @@
             Hits = @('longpath/after.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'unc: a UNC search root works and hits are printed as UNC paths'
             OnlyOn = 'Windows'; Unc = $true; Root = 'basic'; Term = 'quick brown'; Hits = @('basic/hit.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'encodings: an upper-case Swedish term is found in Windows-1252, UTF-8 (with and without BOM), UTF-16 and UTF-32 files'
+            Root = 'encodings'; Term = 'RÄKSMÖRGÅS'
+            Hits = @('encodings/cp1252.txt', 'encodings/cp1252-late.txt', 'encodings/utf8.txt', 'encodings/utf8-bom.txt', 'encodings/utf16le.txt', 'encodings/utf16be.txt', 'encodings/utf32le.txt', 'encodings/utf32be.txt')
+            Skipped = @(); Exit = 0 }
+        @{ Name = 'encodings: a lower-case Swedish term is found in Windows-1252, UTF-8 (with and without BOM), UTF-16 and UTF-32 files'
+            Root = 'encodings'; Term = 'åäö'
+            Hits = @('encodings/cp1252.txt', 'encodings/cp1252-late.txt', 'encodings/utf8.txt', 'encodings/utf8-bom.txt', 'encodings/utf16le.txt', 'encodings/utf16be.txt', 'encodings/utf32le.txt', 'encodings/utf32be.txt')
+            Skipped = @(); Exit = 0 }
+        @{ Name = 'binary: a NUL byte in the first 8 KB without a BOM makes a skipped item, never a hit; a later NUL does not'
+            Root = 'binary'; Term = 'needle'; Hits = @('binary/ok.txt', 'binary/nul-at-8192.txt')
+            Skipped = @('binary/blob.bin', 'binary/nul-at-8191.txt', 'binary/utf16-no-bom.txt'); Exit = 0
+            StderrMatch = '^(?:skipped file \(binary\): [^\n]*\n?){3}$' }
+        @{ Name = 'binary: -Include does not bypass binary detection'
+            Root = 'binary'; Term = 'needle'; Include = @('*.bin'); Hits = @(); Skipped = @('binary/blob.bin'); Exit = 1 }
+        @{ Name = 'binary: UTF-16 without a BOM is binary (documented limit)'
+            Root = 'binary'; Term = 'needle'; Include = @('utf16-no-bom.txt'); Hits = @(); Skipped = @('binary/utf16-no-bom.txt'); Exit = 1
+            StderrMatch = '^skipped file \(binary\): ' }
+        @{ Name = 'lines: a term spanning two lines is not a hit, whatever the line ending'
+            Root = 'lines'; Term = 'crossover'; Hits = @('lines/one.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'surrogate: a UTF-16 file holding a lone surrogate is still searched'
+            Root = 'surrogate'; Term = 'needle'; Hits = @('surrogate/lone.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'nfd: a composed term finds decomposed (NFD) text, in text files and Word documents'
+            Root = 'nfd'; Term = 'SMÖRGÅS'; Hits = @('nfd/decomposed.txt', 'nfd/decomposed.docx'); Skipped = @(); Exit = 0 }
+        # The term below is decomposed: a + U+030A COMBINING RING ABOVE (keep it so when editing this file).
+        @{ Name = 'nfd: a decomposed term finds composed text'
+            Root = 'nfd'; Term = 'kåldolmar'; Hits = @('nfd/composed.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'word: a term in a body paragraph of a .docx is a hit'
             Root = 'word'; Term = 'some body text'; Hits = @('word/body.docx'); Skipped = @(); Exit = 0 }
         @{ Name = 'word: a term in a body paragraph of a .docm is a hit'

@@ -10,7 +10,7 @@ From the repo root:
 docker run --rm -v "$PWD:/src:ro" -w /src mcr.microsoft.com/powershell:7.5-azurelinux-3.0-arm64 pwsh -NoProfile -File tests/Invoke-SelfTest.ps1
 ```
 
-The repo is mounted read-only; fixtures are written to the container's temp directory.
+The repo is mounted read-only; fixtures are written to the container's temp directory. Add `-Only '<wildcard>'` (e.g. `-Only 'binary*'`) to run just the matching cases.
 
 ## Windows loop (Windows PowerShell 5.1, by hand)
 
