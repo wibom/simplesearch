@@ -2,11 +2,12 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| 5.1 round: bundle now generates fixtures on server + 10 real cases | user | 2026-11-27 | Run `dist/simplesearch-selftest.ps1` (128.9 KB) on Windows 5.1, paste report; first 5.1 run of `New-Fixtures.ps1` | #9 |
+| Report header `bundle:` line (build time + payload SHA-256) | user | 2026-11-27 | Next 5.1 run: header must read `built 2026-11-27 15:45 UTC, payload SHA-256 C7D176BA…` (from `dist/simplesearch-selftest.ps1`) | — |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: Windows 5.1 round 99/99 PASS (Server 2019, sv-SE): #9 confirmed (fixtures generated on server, 10 real cases); first paste was the stale 14:16 bundle, unnoticed by tool SHA → `bundle:` header line added
 - 2026-11-27: #9 closed: 10 real-sample cases (local `tests/fixtures/real/Cases.psd1`, gitignored), NOT RUN notice when absent; bundle ships `New-Fixtures.ps1` instead of 300 prebuilt fixtures (160 → 129 KB with samples); generators syntax-checked for 5.1; Docker 95 pass / 6 not run, bundle 94 / 7
 - 2026-11-27: Windows 5.1 round 88/88 PASS twice (Server 2019, sv-SE): #12 `--` survives -File, session `-Term:-Path` works; #12 closed
 - 2026-11-27: #12 built: `-Term:-Path` (session) and `-- -Path` (-File) both work; lone trailing `--` still a term; Docker 84 pass / 6 not run

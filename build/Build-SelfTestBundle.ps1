@@ -48,6 +48,7 @@ try {
 
     $zip = Join-Path $work 'payload.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $payloadSha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     $base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
     $wrapped = ([regex]::Matches($base64, '.{1,76}') | ForEach-Object { $_.Value }) -join "`r`n"
 }
@@ -64,6 +65,7 @@ $bundle = @"
     simplesearch self-test bundle
     tool $version, built $built
     expected tool SHA-256: $sha
+    expected payload SHA-256: $payloadSha
 
     Run under Windows PowerShell 5.1, from a console (not the ISE):
         powershell -NoProfile -File .\simplesearch-selftest.ps1
@@ -85,7 +87,9 @@ try {
     [IO.File]::WriteAllBytes(`$zip, [Convert]::FromBase64String((`$payload -replace '\s', '')))
     `$root = Join-Path `$work 'bundle'
     [IO.Compression.ZipFile]::ExtractToDirectory(`$zip, `$root)
-    & (Join-Path (Join-Path `$root 'tests') 'Invoke-SelfTest.ps1') -FixtureRoot (Join-Path `$root 'fixtures')
+    # The payload's hash is taken from the bytes that run, so a stale or damaged paste shows in the report.
+    `$bundle = 'built $built, payload SHA-256 ' + (Get-FileHash -LiteralPath `$zip -Algorithm SHA256).Hash
+    & (Join-Path (Join-Path `$root 'tests') 'Invoke-SelfTest.ps1') -FixtureRoot (Join-Path `$root 'fixtures') -Bundle `$bundle
     `$exitCode = `$LASTEXITCODE
 }
 finally {
@@ -104,4 +108,6 @@ if ($size -gt 200KB) { Write-Warning ('bundle is {0:N0} KB, over the ~200 KB pas
 Write-Output ('bundle:  {0} ({1:N1} KB)' -f $OutFile, ($size / 1KB))
 Write-Output ('tool:    simplesearch {0}' -f $version)
 Write-Output ('sha256:  {0}' -f $sha)
+Write-Output ('built:   {0}' -f $built)
+Write-Output ('payload: {0}' -f $payloadSha)
 Write-Output ('real:    {0}' -f $realNote)

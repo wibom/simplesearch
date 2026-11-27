@@ -22,7 +22,7 @@ docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/powershell:7.5-azurelin
 
 The bundle is ASCII: the tool, runner, cases, fixture generators and (when present) the real samples with their cases sit in one base64 zip behind a short bootstrap. The fixtures are generated on the server, not shipped: 300 small files would not fit the ~200 KB paste budget beside the real samples. The build warns over 200 KB. On the Windows server: paste it into Notepad, save as `simplesearch-selftest.ps1`, run `powershell -NoProfile -File .\simplesearch-selftest.ps1`, and paste the whole output back. It extracts and generates the fixtures in a temp directory and removes it afterwards.
 
-The report header gives the tool version, the SHA-256 of the tool that actually ran (compare with the build output), PowerShell, OS build, culture, code pages, language mode and execution policy. To check the bundle itself in Docker: `pwsh -NoProfile -File dist/simplesearch-selftest.ps1` in the container above.
+The report header gives the tool version, the SHA-256 of the tool that actually ran, the bundle's build time and payload SHA-256 (compare both with the build output: the tool hash alone misses a stale bundle when only tests changed), PowerShell, OS build, culture, code pages, language mode and execution policy. To check the bundle itself in Docker: `pwsh -NoProfile -File dist/simplesearch-selftest.ps1` in the container above.
 
 ## Run-time fixtures and platform-only cases
 

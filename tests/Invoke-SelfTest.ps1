@@ -22,7 +22,9 @@ param(
     # Real Word-authored samples and their local Cases.psd1 (gitignored; may be absent). Case paths are relative to it.
     [string]$RealRoot = (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'real'),
     # Run only the cases whose names match this wildcard pattern (e.g. 'encodings*'), for a quick loop.
-    [string]$Only = '*'
+    [string]$Only = '*',
+    # Set by the self-test bundle: its build time and the SHA-256 of its payload, for the report header.
+    [string]$Bundle = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -198,6 +200,7 @@ function Write-ReportHeader {
     $fields = [ordered]@{
         'tool'       = (Invoke-Tool @('-Version')).Stdout -join ' '
         'sha256'     = (Get-FileHash -LiteralPath $Tool -Algorithm SHA256).Hash
+        'bundle'     = $(if ($Bundle) { $Bundle } else { 'none (run from source)' })
         'powershell' = $ps
         'os'         = Get-OsBuild
         'culture'    = '{0} (UI {1})' -f $culture.Name, [Globalization.CultureInfo]::CurrentUICulture.Name
