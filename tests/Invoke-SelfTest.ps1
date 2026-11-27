@@ -4,7 +4,7 @@
 .DESCRIPTION
     Framework-free (no Pester). Runs the tool as a real command (a child PowerShell process, the same
     edition as this one) and compares only external behaviour: hits on stdout (order-insensitive),
-    skipped items on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
+    skipped items and their summary line on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
     -Only runs just the cases whose names match a wildcard pattern.
     Fixtures are generated afresh (also by the self-test bundle, on the machine under test) unless
     -UseExistingFixtures; links, ACLs, attributes and long paths are added afterwards by
@@ -247,13 +247,59 @@ function Write-NotRun([string]$Name, [string]$Why) {
     Write-Output "NOT RUN  $Name ($Why)"
 }
 
+# The line the tool ends stderr with when anything was skipped:
+# 'simplesearch: <n> item(s) not searched (<reason>: <count>; ...)[; add -ShowSkipped to list them]'.
+$summaryPattern = '^simplesearch: (\d+) items? not searched \((.+)\)(; add -ShowSkipped to list them)?$'
+# A listed skipped item: 'skipped <file|directory> (<reason>): <full path>'.
+$skippedPattern = '^skipped (file|directory) \(([^)]*)\): (.*)$'
+
+# Checks the summary line -> problems (none: no output). Listed: it counts the skipped items on stderr, by
+# reason, with no hint. Unlisted: no item on stderr, $ExpectedCount items, and the hint. Nothing skipped: no summary.
+function Test-SkippedSummary([string[]]$Stderr, $SkippedItems, [bool]$Listed, [int]$ExpectedCount) {
+    $items = @($SkippedItems)
+    $total = $ExpectedCount
+    if ($Listed) { $total = $items.Count }
+    elseif ($items.Count -gt 0) { "skipped: expected none listed without -ShowSkipped, actual $(Format-Items @($items | ForEach-Object { $_.Path }))" }
+    $summaries = @($Stderr | Where-Object { $_ -match $summaryPattern })
+    if ($total -eq 0) {
+        if ($summaries.Count -gt 0) { "summary: expected none, actual $(Format-Items $summaries)" }
+        return
+    }
+    if ($summaries.Count -ne 1 -or $Stderr[-1] -cne $summaries[0]) {
+        "summary: expected one summary line, last on stderr; actual $(Format-Items $summaries)"
+        return
+    }
+    [void]($summaries[0] -match $summaryPattern)
+    $count = [int]$Matches[1]
+    $groups = @($Matches[2] -split '; ')
+    $hint = [bool]$Matches[3]
+    if ($count -ne $total) { "summary: expected $total items, actual $count" }
+    if ($hint -eq $Listed) { "summary: expected the -ShowSkipped hint only without -ShowSkipped: $($summaries[0])" }
+    if ($Listed) {
+        $byReason = New-Object System.Collections.Hashtable  # case-sensitive keys, like the tool's counts
+        foreach ($i in $items) { $byReason[$i.Reason] = 1 + [int]$byReason[$i.Reason] }
+        $expectedGroups = @($byReason.Keys | ForEach-Object { '{0}: {1}' -f $_, $byReason[$_] })
+        if (-not (Test-SameItems $expectedGroups $groups)) {
+            "summary: expected counts $(Format-Items $expectedGroups), actual $(Format-Items $groups)"
+        }
+    }
+}
+
 # Runs one case -> @{ Problems; Notes }.
 function Invoke-Case($Case, [string]$Base) {
     $toolArgs = @()
+    # A search lists its skipped items (-ShowSkipped, first, so it comes before any --), unless the case says
+    # ShowSkipped = $false; then only the summary line says what was skipped. Session cases keep their command
+    # line as typed (they expect nothing skipped).
+    $listed = $true
+    if ($Case.ContainsKey('ShowSkipped')) { $listed = [bool]$Case.ShowSkipped }
+    if ($listed -and $Case.ContainsKey('Root') -and -not $Case.ContainsKey('Session')) { $toolArgs += '-ShowSkipped' }
     if ($Case.ContainsKey('Root')) { $toolArgs += Resolve-FixturePath $Case.Root $Base }
     if ($Case.ContainsKey('Term')) { $toolArgs += $Case.Term }
     if ($Case.ContainsKey('Include')) { $toolArgs += '-Include'; $toolArgs += ($Case.Include -join ',') }
     if ($Case.ContainsKey('Args')) { $toolArgs += $Case.Args }
+    # A case may pass the switch itself (any letter case, as PowerShell's -eq compares).
+    if (@($toolArgs | Where-Object { $_ -eq '-ShowSkipped' }).Count -gt 0) { $listed = $true }
 
     $inSession = $Case.ContainsKey('Session')
     if ($inSession) { $r = Invoke-ToolInProcess $toolArgs $Case.Session }
@@ -265,11 +311,12 @@ function Invoke-Case($Case, [string]$Base) {
 
     # Skipped items: 'skipped <file|directory> (<reason>): <full path>'
     $skippedItems = @($r.Stderr | ForEach-Object {
-            if ($_ -match '^skipped (file|directory) \(([^)]*)\): (.*)$') {
+            if ($_ -match $skippedPattern) {
                 New-Object psobject -Property @{ Kind = $Matches[1]; Reason = $Matches[2]; Path = $Matches[3] }
             }
         })
     $hits = @($r.Stdout)
+    if ($Case.Exit -ne 2) { $why += @(Test-SkippedSummary $r.Stderr $skippedItems $listed @($Case.Skipped).Count) }
 
     # Behaviour that depends on the machine (e.g. long paths on 5.1): exactly one item under the given
     # directory, as a hit or as a skipped item; the note records which.
@@ -303,16 +350,19 @@ function Invoke-Case($Case, [string]$Base) {
         }
     }
 
-    $actualSkipped = @($skippedItems | ForEach-Object { $_.Path })
-    $expectedSkipped = @($Case.Skipped | ForEach-Object { Resolve-FixturePath $_ $Base })
-    if (-not (Test-SameItems $expectedSkipped $actualSkipped)) {
-        $why += "skipped: expected $(Format-Items $expectedSkipped), actual $(Format-Items $actualSkipped)"
+    # Unlisted, the paths cannot be checked; Test-SkippedSummary checks their number.
+    if ($listed) {
+        $actualSkipped = @($skippedItems | ForEach-Object { $_.Path })
+        $expectedSkipped = @($Case.Skipped | ForEach-Object { Resolve-FixturePath $_ $Base })
+        if (-not (Test-SameItems $expectedSkipped $actualSkipped)) {
+            $why += "skipped: expected $(Format-Items $expectedSkipped), actual $(Format-Items $actualSkipped)"
+        }
     }
 
-    # Outside errors (exit 2), stderr holds skipped items only: nothing else (e.g. progress) may leak into it.
+    # Outside errors (exit 2), stderr holds skipped items and the summary only: nothing else (e.g. progress) may leak into it.
     if ($Case.Exit -ne 2) {
-        $nonSkippedLines = @($r.Stderr | Where-Object { $_ -notmatch '^skipped (file|directory) \(' })
-        if ($nonSkippedLines.Count -gt 0) { $why += "stderr: expected skipped items only, actual $(Format-Items $nonSkippedLines)" }
+        $otherLines = @($r.Stderr | Where-Object { $_ -notmatch $skippedPattern -and $_ -notmatch $summaryPattern })
+        if ($otherLines.Count -gt 0) { $why += "stderr: expected skipped items and summary only, actual $(Format-Items $otherLines)" }
     }
 
     # Progress = @{ MinUpdates = <n>; FewerThan = <n>; Status = <regex> }: the number of updates (Completed

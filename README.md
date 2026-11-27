@@ -19,7 +19,7 @@ What is searched:
 ## Usage
 
 ```
-.\simplesearch.ps1 [-Path] <search root> [-Term] <search term> [-Include <patterns>]
+.\simplesearch.ps1 [-Path] <search root> [-Term] <search term> [-Include <patterns>] [-ShowSkipped]
 .\simplesearch.ps1 -Version
 ```
 
@@ -27,6 +27,7 @@ What is searched:
 - `-Term`: the text to look for.
 - `-Include`: search only files whose names match one of these wildcard patterns (`*` and `?`),
   separated by commas; letter case is ignored. Other files are neither searched nor reported.
+- `-ShowSkipped`: list every skipped item on stderr, not just their number (see below).
 - `-Version`: print the tool version.
 
 `Get-Help .\simplesearch.ps1 -Full` shows the same in the console.
@@ -49,7 +50,7 @@ Searches only SPSS syntax and text files under a network share.
 Saves the list of hits to a file.
 
 ```
-powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data "quick brown" > hits.txt 2> skipped.txt
+powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data "quick brown" -ShowSkipped > hits.txt 2> skipped.txt
 ```
 From cmd.exe: saves hits and skipped items to two files; `%ERRORLEVEL%` is the exit code.
 
@@ -61,7 +62,13 @@ Prints the tool version.
 ## Output and exit codes
 
 - **stdout**: hits only, full paths, one per line, each file at most once. Safe to pipe.
-- **stderr**: anything that could not be searched (a *skipped item*), one line each; the search carries on:
+- **stderr**: anything that could not be searched is a *skipped item*; the search carries on. After the
+  search, one line counts the skipped items by reason, most first (nothing skipped: no line):
+  ```
+  simplesearch: 3 items not searched (binary: 2; access denied: 1); add -ShowSkipped to list them
+  ```
+  With `-ShowSkipped`, each skipped item is also listed, one line each, before that line (which then
+  ends after the counts):
   ```
   skipped <file|directory> (<reason>): <full path>
   ```
@@ -129,7 +136,7 @@ directory), writes no files, and changes no settings (not even the console's enc
 
 What is not searched:
 
-- **Legacy .doc files**: listed as skipped items. Save them as .docx to search them.
+- **Legacy .doc files**: skipped items. Save them as .docx to search them.
 - **Encrypted (password-protected) Word documents**: skipped items.
 - **SPSS (.sav, .zsav) and SAS (.sas7bdat) data**: binary, so skipped items. SPSS syntax (.sps) and SAS
   programs (.sas) are text files and are searched.
@@ -139,7 +146,7 @@ What is not searched:
 - **Parts of Word documents**: glossary/building blocks, charts, SmartArt, embedded documents
   (alt-chunks) and embedded objects; field codes; properties other than title, subject, author and keywords.
 - **Directory links** of any kind (junctions, symbolic links, DFS links, OneDrive folders) are not
-  followed. Each is listed as a skipped item (`link, not followed`); search it as its own search root if
+  followed. Each is a skipped item (`link, not followed`); search it as its own search root if
   needed. Symbolic links to files are read.
 - **Word owner files**: every file whose name starts with `~$` is ignored, whatever its extension.
 - **Long paths**: Windows PowerShell 5.1 cannot read a file path of 260 characters or more (248 for a

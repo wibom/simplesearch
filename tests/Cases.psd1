@@ -1,7 +1,9 @@
 ﻿# Saved as UTF-8 WITH BOM: Windows PowerShell 5.1 reads a BOM-less file as ANSI and would garble non-ASCII names.
 # Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
 # Keys: Name, Root, Term, Include, Args (extra raw arguments), Hits, Skipped, Exit,
-#       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex),
+#       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex, against all of stderr, summary line included),
+#       ShowSkipped ($false: run a search without -ShowSkipped, which the runner otherwise adds; Skipped then gives only
+#       the expected number of skipped items, checked against the summary line; a case's own Args may pass the switch),
 #       OnlyOn ('Windows' or 'Unix'; skipped with a notice elsewhere), Unc ($true: root and paths via \\localhost\<drive>$),
 #       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which),
 #       SkipReason (with HitOrSkippedUnder: the reason that item must carry when it is skipped),
@@ -10,7 +12,8 @@
 #       Session (text typed after the tool and its Root/Term/Include in a PowerShell session, parsed by PowerShell
 #       itself; run in a runspace instead of a child process. Not with Args. Stderr is not captured, so the
 #       case must expect no skipped items and no error).
-# Every case with Exit 0 or 1 also requires stderr to hold skipped items only.
+# Every case with Exit 0 or 1 also requires stderr to hold skipped items and the summary line only, the summary
+# (last) exactly when something was skipped, its counts by reason matching the listed items.
 # Fixtures a zip cannot hold (links, ACLs, attributes, long paths) come from New-RuntimeFixtures.ps1.
 @{
     Cases = @(
@@ -82,7 +85,7 @@
         @{ Name = 'binary: a NUL byte in the first 8 KB without a BOM makes a skipped item, never a hit; a later NUL does not'
             Root = 'binary'; Term = 'needle'; Hits = @('binary/ok.txt', 'binary/nul-at-8192.txt')
             Skipped = @('binary/blob.bin', 'binary/nul-at-8191.txt', 'binary/utf16-no-bom.txt'); Exit = 0
-            StderrMatch = '^(?:skipped file \(binary\): [^\n]*\n?){3}$' }
+            StderrMatch = '^(?:skipped file \(binary\): [^\n]*\n){3}simplesearch: 3 items not searched \(binary: 3\)$' }
         @{ Name = 'binary: -Include does not bypass binary detection'
             Root = 'binary'; Term = 'needle'; Include = @('*.bin'); Hits = @(); Skipped = @('binary/blob.bin'); Exit = 1 }
         @{ Name = 'binary: UTF-16 without a BOM is binary (documented limit)'
@@ -131,7 +134,16 @@
         @{ Name = 'word: not a zip, no Word package, malformed XML or a DTD: skipped as not a valid Word document'
             Root = 'word-bad'; Term = 'needle'; Include = @('corrupt.docx', 'notword.docx', 'malformed.docx', 'dtd.docx'); Hits = @()
             Skipped = @('word-bad/corrupt.docx', 'word-bad/notword.docx', 'word-bad/malformed.docx', 'word-bad/dtd.docx'); Exit = 1
-            StderrMatch = '^(?:skipped file \(not a valid Word document\): [^\n]*\n?){4}$' }
+            StderrMatch = '^(?:skipped file \(not a valid Word document\): [^\n]*\n){4}simplesearch: 4 items not searched \(not a valid Word document: 4\)$' }
+        @{ Name = 'summary: without -ShowSkipped, skipped items are not listed; one line counts them by reason, most first'
+            Root = 'word-bad'; Term = 'needle'; ShowSkipped = $false; Hits = @('word-bad/ok.docx')
+            Skipped = @('word-bad/old.doc', 'word-bad/encrypted.docx', 'word-bad/corrupt.docx', 'word-bad/notword.docx', 'word-bad/malformed.docx', 'word-bad/dtd.docx'); Exit = 0
+            StderrMatch = '^simplesearch: 6 items not searched \(not a valid Word document: 4; encrypted, or in legacy \.doc format: 1; legacy \.doc format, not supported: 1\); add -ShowSkipped to list them$' }
+        @{ Name = 'summary: one skipped item is counted as one item'
+            Root = 'binary'; Term = 'needle'; Include = @('*.bin'); ShowSkipped = $false; Hits = @(); Skipped = @('binary/blob.bin'); Exit = 1
+            StderrMatch = '^simplesearch: 1 item not searched \(binary: 1\); add -ShowSkipped to list them$' }
+        @{ Name = 'summary: without -ShowSkipped and nothing skipped, stderr is empty'
+            Root = 'basic'; Term = 'quick brown'; ShowSkipped = $false; Hits = @('basic/hit.txt'); Skipped = @(); Exit = 0; StderrMatch = '^$' }
         @{ Name = 'word: a term only in a header, footer, footnote, endnote or comment is a hit'
             Root = 'word-parts'; Term = 'needle'
             Hits = @('word-parts/header.docx', 'word-parts/footer.docx', 'word-parts/footnotes.docx', 'word-parts/endnotes.docx', 'word-parts/comments.docx')
@@ -212,6 +224,13 @@
             Root = 'param-terms'; Args = @('--', '-Path', 'extra'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'extra' }
         @{ Name = 'named: -Term by name, parameter names in any letter case, -Name:value form'
             Root = 'include'; Args = @('-term', 'needle', '-INCLUDE:*.log'); Hits = @('include/c.log'); Skipped = @(); Exit = 0 }
+        # Through -File the colon is lost (ADR-0002): the value then arrives as an extra argument.
+        @{ Name = 'error: -ShowSkipped with a value exits 2'
+            Root = 'basic'; Term = 'quick'; ShowSkipped = $false; Args = @('-ShowSkipped:yes'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'ShowSkipped takes no value|unexpected argument\(s\): yes' }
+        @{ Name = 'error: -ShowSkipped combined with -Version exits 2'
+            Args = @('-ShowSkipped', '-Version'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Version' }
+        @{ Name = 'named: -ShowSkipped in any letter case lists skipped items'
+            Root = 'binary'; Term = 'needle'; Include = @('*.bin'); ShowSkipped = $false; Args = @('-showSKIPPED'); Hits = @(); Skipped = @('binary/blob.bin'); Exit = 1 }
         @{ Name = 'version: -Version prints the tool version'
             Args = @('-Version'); Skipped = @(); Exit = 0; StdoutMatch = '^simplesearch \d+\.\d+\.\d+$' }
     )

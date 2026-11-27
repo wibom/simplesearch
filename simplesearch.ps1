@@ -17,9 +17,12 @@
     are valid UTF-8, else as Windows-1252. UTF-16 or UTF-32 without a BOM looks binary and is skipped.
     Composed and decomposed letters (a-ring as one character, or a + combining ring) are the same letter.
     Junctions and symbolic links to directories (and other directory links, such as DFS links and
-    OneDrive folders) are not followed; they are listed as skipped items.
+    OneDrive folders) are not followed; they are skipped items.
 
-    Anything that could not be searched is listed on stderr as a skipped item, and the search carries on:
+    Anything that could not be searched is a skipped item, and the search carries on. After the search, one
+    line on stderr counts the skipped items by reason, e.g.
+        simplesearch: 3 items not searched (binary: 2; access denied: 1); add -ShowSkipped to list them
+    With -ShowSkipped, each one is listed on stderr as well, before that line:
         skipped <file|directory> (<reason>): <full path>
     A search that takes longer than a second shows a progress bar with the number of files scanned so far;
     it is never written to stdout or stderr.
@@ -27,7 +30,7 @@
 
     Exit codes: 0 = at least one hit, 1 = no hit, 2 = error.
 
-    Usage:  simplesearch.ps1 [-Path] <search root> [-Term] <search term> [-Include <patterns>]
+    Usage:  simplesearch.ps1 [-Path] <search root> [-Term] <search term> [-Include <patterns>] [-ShowSkipped]
             simplesearch.ps1 -Version
 
     -Path     The search root: the directory to search, including all subdirectories. A local path or a
@@ -38,6 +41,8 @@
     -Include  Search only files whose names match one of these wildcard patterns (* and ?), separated
               by commas. Letter case is ignored. Other files are neither searched nor reported.
               [...] is a character range: escape a literal [ with a backtick (`[).
+    -ShowSkipped
+              List every skipped item on stderr, not just their number.
     -Version  Print the tool version and exit.
 
     Requirements, installation, verifying the copy and known limits: see README.md beside this file.
@@ -51,7 +56,7 @@
     .\simplesearch.ps1 C:\data "quick brown" | Out-File hits.txt
     Saves the list of hits to a file.
 .EXAMPLE
-    powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data "quick brown" > hits.txt 2> skipped.txt
+    powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data "quick brown" -ShowSkipped > hits.txt 2> skipped.txt
     From cmd.exe: saves hits and skipped items to two files; %ERRORLEVEL% is the exit code.
 .EXAMPLE
     .\simplesearch.ps1 -Version
@@ -75,9 +80,32 @@ function Exit-WithError([string]$Message) {
     exit 2
 }
 
-# Skipped item on stderr: 'skipped <file|directory> (<reason>): <full path>'. The search carries on.
-function Write-SkippedItem([string]$Kind, [string]$Reason, [string]$ItemPath) {
-    [Console]::Error.WriteLine("skipped $Kind ($Reason): $ItemPath")
+# Skipped items, counted by reason for the summary line. The search carries on.
+$script:skippedByReason = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+$script:skippedCount = 0
+$script:showSkipped = $false
+
+# Counts a skipped item; with -ShowSkipped also lists it on stderr: 'skipped <file|directory> (<reason>): <full path>'.
+function Add-SkippedItem([string]$Kind, [string]$Reason, [string]$ItemPath) {
+    $script:skippedCount++
+    $n = 0
+    [void]$script:skippedByReason.TryGetValue($Reason, [ref]$n)
+    $script:skippedByReason[$Reason] = $n + 1
+    if ($script:showSkipped) { [Console]::Error.WriteLine("skipped $Kind ($Reason): $ItemPath") }
+}
+
+# One line on stderr after the search, when anything was skipped: how many items, by reason (most first);
+# without -ShowSkipped, how to list them.
+function Write-SkippedSummary {
+    if ($script:skippedCount -eq 0) { return }
+    $groups = $script:skippedByReason.GetEnumerator() |
+        Sort-Object @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key }; Ascending = $true } |
+        ForEach-Object { '{0}: {1}' -f $_.Key, $_.Value }
+    $noun = 'items'
+    if ($script:skippedCount -eq 1) { $noun = 'item' }
+    $line = 'simplesearch: {0} {1} not searched ({2})' -f $script:skippedCount, $noun, ($groups -join '; ')
+    if (-not $script:showSkipped) { $line += '; add -ShowSkipped to list them' }
+    [Console]::Error.WriteLine($line)
 }
 
 # The .NET exception behind an error: method calls from PowerShell wrap it.
@@ -425,14 +453,14 @@ function Get-CandidateFile([string]$RootPath, $NamePatterns) {
         $dirPath = $stack.Pop()
         # A whole directory at a time: either it is listed, or it is one skipped item.
         try { $entries = (New-Object System.IO.DirectoryInfo($dirPath)).GetFileSystemInfos() }
-        catch { Write-SkippedItem 'directory' (Get-SkipReason $_ 'directory' $dirPath) $dirPath; continue }
+        catch { Add-SkippedItem 'directory' (Get-SkipReason $_ 'directory' $dirPath) $dirPath; continue }
         $subdirs = New-Object 'System.Collections.Generic.List[string]'
         foreach ($entry in $entries) {
             $entryPath = [System.IO.Path]::Combine($dirPath, $entry.Name)
             if ($entry -is [System.IO.DirectoryInfo]) {
                 # Directory reparse points are never followed (no loops, nothing outside the search root), but
                 # reported: .NET Framework cannot tell a junction or symbolic link from a DFS link or a OneDrive folder.
-                if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { Write-SkippedItem 'directory' 'link, not followed' $entryPath }
+                if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { Add-SkippedItem 'directory' 'link, not followed' $entryPath }
                 else { $subdirs.Add($entryPath) }
                 continue
             }
@@ -446,11 +474,11 @@ function Get-CandidateFile([string]$RootPath, $NamePatterns) {
 }
 
 # Parses the command line like PowerShell would for this script: -Path and -Term by name or by position
-# (in that order), -Include <patterns>, -Version; names in any letter case, also as -Name:value.
+# (in that order), -Include <patterns>, the switches -ShowSkipped and -Version; names in any letter case, also as -Name:value.
 # Only these exact names are parameters; any other argument is a value (so a term may start with '-').
 # An empty inline value (-Term: x) takes the next argument whatever it is; every argument after -- is a value,
 # and a lone -- as the last argument is a value itself. Why both forms exist: docs/adr/0002.
-$ParameterNames = @{ path = 'Path'; term = 'Term'; include = 'Include'; version = 'Version' }
+$ParameterNames = @{ path = 'Path'; term = 'Term'; include = 'Include'; version = 'Version'; showskipped = 'ShowSkipped' }
 
 # '-Name' or '-Name:value' for one of $ParameterNames (any letter case) -> @{ Name; HasInline; Inline }, else $null.
 function Get-ParameterToken($Arg) {
@@ -461,7 +489,7 @@ function Get-ParameterToken($Arg) {
 }
 
 function Read-Arguments([object[]]$Arguments) {
-    $parsed = @{ Path = $null; Term = $null; Include = $null; Version = $false }
+    $parsed = @{ Path = $null; Term = $null; Include = $null; Version = $false; ShowSkipped = $false }
     $named = @{}
     $extra = @()
     $afterEndOfParameters = $false
@@ -478,9 +506,9 @@ function Read-Arguments([object[]]$Arguments) {
         $inline = $token.Inline
         if ($named.ContainsKey($name)) { Exit-WithError "-$name given more than once" }
         $named[$name] = $true
-        if ($name -eq 'Version') {
-            if ($hasInline -and $inline) { Exit-WithError "-Version takes no value" }
-            $parsed.Version = $true
+        if ($name -eq 'Version' -or $name -eq 'ShowSkipped') {
+            if ($hasInline -and $inline) { Exit-WithError "-$name takes no value" }
+            $parsed[$name] = $true
             continue
         }
         if ($hasInline -and $inline) { $value = $inline }
@@ -510,9 +538,10 @@ $cli = Read-Arguments $args
 $Path = $cli.Path
 $Term = $cli.Term
 $Version = $cli.Version
+$script:showSkipped = $cli.ShowSkipped
 
 if ($Version) {
-    if ($Path -or $Term) { Exit-WithError '-Version cannot be combined with a search' }
+    if ($Path -or $Term -or $script:showSkipped) { Exit-WithError '-Version takes no other arguments' }
     Write-Output "simplesearch $ToolVersion"
     exit 0
 }
@@ -563,7 +592,7 @@ try {
         }
         $script:scannedCount++
         try { $isHit = Test-FileContainsTerm $file $Term }
-        catch { Write-SkippedItem 'file' (Get-SkipReason $_ 'file' $file) $file; return }
+        catch { Add-SkippedItem 'file' (Get-SkipReason $_ 'file' $file) $file; return }
         if ($isHit) {
             Write-Output $file
             $script:hitCount++
@@ -571,10 +600,13 @@ try {
     }
 }
 catch {
-    # Anything unexpected must not look like "no hit" (exit 1).
+    # Anything unexpected must not look like "no hit" (exit 1); what was skipped so far is still counted.
+    Write-SkippedSummary
     Exit-WithError $_.Exception.Message
 }
 finally { Write-Progress -Activity $progressActivity -Completed }
+
+Write-SkippedSummary
 
 if ($script:hitCount -gt 0) { exit 0 }
 exit 1
