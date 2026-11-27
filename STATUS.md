@@ -2,7 +2,7 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 implementation | agent | 2026-11-27 | Start #10 (progress, README, known limits; add paragraph-mark limit from #8) in a fresh session | #10 |
+| v1 implementation | agent | 2026-11-27 | Start #10 (progress, README, known limits; add the two #8 limits in its comments) in a fresh session | #10 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
