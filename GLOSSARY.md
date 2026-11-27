@@ -25,9 +25,9 @@ Any file that is not a Word document and does not look binary.
 _Avoid_: Plain file, ASCII file
 
 **Word document**:
-A `.docx` file. All of its text counts: body, headers, footers, footnotes, endnotes, comments and text boxes.
+A `.docx` or `.docm` file. Its text is body, headers, footers, footnotes, endnotes, comments, text boxes and document properties, including text removed under tracked changes; field codes are not text.
 _Avoid_: Doc, Word file
 
-**Skipped file**:
-A file under the search root that was not searched (binary, unsupported format such as legacy `.doc`, or unreadable). Reported apart from hits, never as one.
-_Avoid_: Error, ignored file
+**Skipped item**:
+A file or directory under the search root that was not searched (binary, unsupported format such as legacy `.doc`, or unreadable). Reported apart from hits, never as one.
+_Avoid_: Skipped file, error, ignored file
