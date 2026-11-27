@@ -35,7 +35,7 @@ Every claim links to its primary source. **[unverified]** means no primary sourc
 - **Skipped files:**
   - A Word document that isn't a valid zip → skipped. This includes password-encrypted ones, which are OLE compound files.
   - Legacy `.doc` → skipped.
-  - A path that's too long or access denied → skipped. 5.1 did not read a path over 260 characters on the tested server (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
+  - A path that's too long or access denied → skipped. 5.1 does not read a path over 260 characters with `LongPathsEnabled=0` (the tested server); a `\\?\` prefix does (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
 - **SPSS `.sav` / `.zsav` (future):** feasible in pure 5.1.
   - Cheap first step: read only the dictionary metadata (variable names, labels, value labels, document lines), which is stored uncompressed and well documented by PSPP.
   - Full string data: add the bytecode decoder plus `DeflateStream` after skipping the 2-byte zlib header. Moderate effort, low–medium risk.
@@ -143,7 +143,7 @@ Every claim links to its primary source. **[unverified]** means no primary sourc
   - Windows 10 1607+ lifts `MAX_PATH` only when the `LongPathsEnabled` registry value is set **and** the app manifest declares `longPathAware` ([maxpath]).
   - .NET Framework supports long paths for apps *targeting* 4.6.2. Apps targeting older versions must opt in via `Switch.System.IO.BlockLongPaths=false` in app.config ([netfx-whatsnew]).
   - The `\\?\` prefix allows 32,767 characters at the Win32 level ([maxpath]).
-  - Whether `powershell.exe` opts in through its manifest or config is still **[unverified]**: the manual loop's failed read doesn't settle it while the server's `LongPathsEnabled` is unknown; the bundle's probe does (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
+  - Whether `powershell.exe` opts in through its manifest or config is still **[unverified]**: the tested server has `LongPathsEnabled=0`, which blocks plain long paths for every process. A `\\?\`-prefixed path works there (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
 - **Recommended walker:**
   - Stack of `DirectoryInfo`. For each, `try { foreach ($i in $dir.EnumerateFileSystemInfos()) … } catch { record skipped directory }`.
   - Push subdirectories unless `Attributes -band ReparsePoint`.
@@ -152,11 +152,11 @@ Every claim links to its primary source. **[unverified]** means no primary sourc
 
 ### Windows 5.1 findings (manual loop)
 
-Observed with the self-test bundle on Windows Server 2019 (Windows PowerShell 5.1, sv-SE), rounds of 2026-11-27 (#4 onwards, last 99/99 pass).
+Observed with the self-test bundle on Windows Server 2019 (Windows PowerShell 5.1, sv-SE), rounds of 2026-11-27 (#4 onwards; v1.0.0 round 99/99 pass).
 
-- **Long paths: 5.1 did not read them on the tested server** (`LongPathsEnabled` not recorded). A file with a ~300-character path, listed fine by the walker (each directory under 248 characters), cannot be opened. .NET raises **no** `PathTooLongException`: the open fails with "not found" (`FileNotFoundException` / `DirectoryNotFoundException`), because Win32 rejects the over-long path. Whether that is `powershell.exe` (no `longPathAware` opt-in) or the machine (`LongPathsEnabled=0`) is open until the probe below reports. The tool reports a not-found error on a path at or over 260 characters (248 for a directory) as `path too long`; the long-path case checks that reason. Creating the fixture needs robocopy, which handles long paths itself.
-- **`LongPathsEnabled` and the `\\?\` prefix:** pending. From v1.0.0 the bundle prints a `long path probe:` note with the server's `LongPathsEnabled` value and whether a plain and a `\\?\`-prefixed `[IO.File]::ReadAllText` of the long file work. Not needed for v1: the limit is documented in the README and the file is reported, not lost.
-- **Junctions are not followed.** The walker skips every directory with the `ReparsePoint` attribute, so a junction looping back to its own root and one pointing out of the root are both reported as skipped items (`link, not followed`); the search ends normally (no 120 s timeout) and finds the real file. The walker treats directory symbolic links the same way; on 5.1 that is **[unverified]** (creating one needs a privilege the test account may lack). Whether 5.1's own `Get-ChildItem -Recurse` follows junctions (above, [ps-9126]) was not tested: the custom walker makes it moot.
+- **Long paths: 5.1 does not read them plainly on the tested server** (`LongPathsEnabled=0`). A file with a ~300-character path, listed fine by the walker (each directory under 248 characters), cannot be opened. .NET raises **no** `PathTooLongException`: the open fails with "not found" (`FileNotFoundException` / `DirectoryNotFoundException`), because Win32 rejects the over-long path. With `LongPathsEnabled=0` that is the machine's doing; whether `powershell.exe` would read them with `LongPathsEnabled=1` (manifest opt-in) stays untested, as no server at hand has it set. The tool reports a not-found error on a path at or over 260 characters (248 for a directory) as `path too long`; the long-path case checks that reason. Creating the fixture needs robocopy, which handles long paths itself.
+- **The `\\?\` prefix works on 5.1.** The v1.0.0 bundle's `long path probe:` note (CLR 4.0.30319.42000, i.e. .NET Framework 4.8): `LongPathsEnabled=0; 300-char path: plain read failed [DirectoryNotFoundException], \\?\ read ok`. So the tool could read long paths by prefixing local (`\\?\C:\...`) and UNC (`\\?\UNC\server\share\...`) paths; v1 does not, and documents the limit instead (the file is reported, not lost).
+- **Junctions are not followed.** The walker skips every directory with the `ReparsePoint` attribute, so a junction looping back to its own root and one pointing out of the root are both reported as skipped items (`link, not followed`); the search ends normally (no 120 s timeout) and finds the real file. Directory symbolic links behave the same (the links case passed on 5.1 in the v1.0.0 round). Whether 5.1's own `Get-ChildItem -Recurse` follows junctions (above, [ps-9126]) was not tested: the custom walker makes it moot.
 
 ## Q2 — Future formats
 
@@ -234,7 +234,7 @@ Plain-text programs → text files; already covered by the BOM/UTF-8/1252 path.
 1. **Tracked deletions (`w:delText`):** count them, using the separate "original" paragraph string described above? Recommendation: yes. The text is still in the file, and the extra string avoids phantom matches.
 2. **Out-of-scope Word text:** glossary/building blocks, altChunk parts, SmartArt and chart text, `docProps` (title, author). Include any of them?
 3. **Inaccessible directories:** the glossary's "skipped file" covers files only. Report unreadable *directories* in the same list?
-4. **Long paths on 5.1:** does `powershell.exe` read paths over 260 characters with `LongPathsEnabled=1`? Can a `\\?\` prefix work around it? **Partly answered:** it did not read them on the tested Server 2019 (see [Windows 5.1 findings](#windows-51-findings-manual-loop)); the registry value and the `\\?\` read come from the bundle's `long path probe:` note.
+4. **Long paths on 5.1:** does `powershell.exe` read paths over 260 characters with `LongPathsEnabled=1`? Can a `\\?\` prefix work around it? **Answered:** with `LongPathsEnabled=0` (tested Server 2019) plain reads fail and `\\?\` reads work (see [Windows 5.1 findings](#windows-51-findings-manual-loop)); the `LongPathsEnabled=1` case is untested.
 5. **5.1 junction behaviour:** **Answered:** the walker does not follow junctions on 5.1; each is reported as a skipped item (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
 6. **UTF-16 without a BOM** is classed as binary. Acceptable?
 7. **Future `.sav`/`.sas7bdat`:** search metadata only, or also data? And how should "line" map: one line per value or label?

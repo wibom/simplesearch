@@ -2,10 +2,11 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 Windows acceptance + tag | user | 2026-11-27 | Run rebuilt 1.0.0 bundle on 5.1 (built 18:21 UTC: check `tool: simplesearch 1.0.0`, `sha256: 070ECD67…`, `bundle:` line = build output), verify README steps (unblock, run, verify hash) on server, paste output incl. `note: long path probe:` line; agent then fills LongPathsEnabled / `\\?\` result into research note, tags + pushes v1.0.0, closes #11 | #11 |
+| v1 Windows acceptance + tag | user | 2026-11-27 | User: on server, follow README with plain `simplesearch.ps1` 1.0.0 (verify hash = `070ECD67…`, Unblock-File, run a search), report result + decide on `\\?\` long-path ticket; agent then tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
 
 ## Done recently
 
+- 2026-11-27: Windows 5.1 round 99/99 PASS on 1.0.0 bundle (Server 2019, sv-SE), SHA + payload match; probe: LongPathsEnabled=0, plain long read fails, `\\?\` read works → research note Q4/Q5 answered; #11 boxes 1-3 ticked
 - 2026-11-27: #11 agent part: version 1.0.0, long-path + junction findings in research note (long-path question partly open), `long path probe:` note added to Windows runtime fixtures, bundle rebuilt; Docker 95 pass / 6 not run, bundle 94 / 7
 - 2026-11-27: Windows 5.1 round 99/99 PASS (Server 2019, sv-SE): #9 confirmed (fixtures generated on server, 10 real cases); first paste was the stale 14:16 bundle, unnoticed by tool SHA → `bundle:` header line added
 - 2026-11-27: #9 closed: 10 real-sample cases (local `tests/fixtures/real/Cases.psd1`, gitignored), NOT RUN notice when absent; bundle ships `New-Fixtures.ps1` instead of 300 prebuilt fixtures (160 → 129 KB with samples); generators syntax-checked for 5.1; Docker 95 pass / 6 not run, bundle 94 / 7
