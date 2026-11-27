@@ -2,11 +2,11 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Long paths via `\\?\` prefix | agent | 2026-11-27 | Build #14 (fresh session), then 5.1 round | #14 |
 | Spec #1 (v1) | user | 2026-11-27 | All v1 children closed; decide whether to close #1 | #1 |
 
 ## Done recently
 
+- 2026-11-27: #14 (long paths via `\\?\`) closed wontfix: documented limit, counted in summary; reopen if `path too long` is common
 - 2026-11-27: **v1.0.0 tagged + pushed** (70f75a6, tool SHA-256 `68447AC2…`); README steps pass on server; #11 closed
 - 2026-11-27: README hash check failed on server: copy had CRLF, repo LF → tool now stored CRLF byte for byte (`.gitattributes -text`), runner checks ASCII + CRLF; tool SHA-256 now `68447AC2…` (matches server copy); Docker 102 / 6 not run, bundle 101 / 7 (built 19:32 UTC)
 - 2026-11-27: Windows 5.1 round 105/105 PASS (Server 2019, sv-SE) on #13 bundle, SHA + payload match; #13 closed
