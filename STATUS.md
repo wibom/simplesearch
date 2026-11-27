@@ -2,10 +2,13 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 Windows acceptance + tag | user | 2026-11-27 | User: on server, follow README with plain `simplesearch.ps1` 1.0.0 (verify hash = `070ECD67…`, Unblock-File, run a search), report result + decide on `\\?\` long-path ticket; agent then tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
+| v1 Windows acceptance + tag | agent | 2026-11-27 | Blocked by #13; after #13 passes on 5.1, user finishes README steps on server (verify hash, Unblock-File, run a search) with the new tool; then agent tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
+| Skipped items: summary by default, `-ShowSkipped` lists them | agent | 2026-11-27 | Build #13 (fresh session): TDD in Docker, rebuild bundle, user runs on 5.1 | #13 |
+| Long paths via `\\?\` prefix | queue | 2026-11-27 | After v1: build #14 | #14 |
 
 ## Done recently
 
+- 2026-11-27: README check on server stopped short: stderr flooded by skipped items (in-session `[Console]::Error`, can't redirect) → #13 filed (blocks #11); `\\?\` long-path ticket #14 filed (post-v1)
 - 2026-11-27: Windows 5.1 round 99/99 PASS on 1.0.0 bundle (Server 2019, sv-SE), SHA + payload match; probe: LongPathsEnabled=0, plain long read fails, `\\?\` read works → research note Q4/Q5 answered; #11 boxes 1-3 ticked
 - 2026-11-27: #11 agent part: version 1.0.0, long-path + junction findings in research note (long-path question partly open), `long path probe:` note added to Windows runtime fixtures, bundle rebuilt; Docker 95 pass / 6 not run, bundle 94 / 7
 - 2026-11-27: Windows 5.1 round 99/99 PASS (Server 2019, sv-SE): #9 confirmed (fixtures generated on server, 10 real cases); first paste was the stale 14:16 bundle, unnoticed by tool SHA → `bundle:` header line added
