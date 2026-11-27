@@ -1,4 +1,5 @@
-﻿# Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
+﻿# Saved as UTF-8 WITH BOM: Windows PowerShell 5.1 reads a BOM-less file as ANSI and would garble non-ASCII names.
+# Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
 # Keys: Name, Root, Term, Include, Args (extra raw arguments), Hits, Skipped, Exit,
 #       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex).
 @{

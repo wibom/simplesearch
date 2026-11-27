@@ -107,18 +107,16 @@ function Test-ToolSyntax {
     return $problems
 }
 
-function Get-ToolSha256 {
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { $bytes = $sha.ComputeHash([IO.File]::ReadAllBytes($Tool)) } finally { $sha.Dispose() }
-    return (($bytes | ForEach-Object { $_.ToString('X2') }) -join '')
-}
-
 function Get-OsBuild {
     $build = [Environment]::OSVersion.VersionString
     $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     if (Test-Path -LiteralPath $key) {
         $cv = Get-ItemProperty -LiteralPath $key
-        $build = '{0} {1} build {2}.{3}' -f $cv.ProductName, $cv.DisplayVersion, $cv.CurrentBuild, $cv.UBR
+        # DisplayVersion exists from 20H2; older servers only have ReleaseId. The build number is what counts
+        # (ProductName still says "Windows 10" on Windows 11).
+        $release = $cv.DisplayVersion
+        if (-not $release) { $release = $cv.ReleaseId }
+        $build = '{0} {1} build {2}.{3}' -f $cv.ProductName, $release, $cv.CurrentBuild, $cv.UBR
     }
     return $build
 }
@@ -128,9 +126,9 @@ function Write-ReportHeader {
     $culture = [Globalization.CultureInfo]::CurrentCulture
     $ps = '{0} {1}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition
     if ($PSVersionTable.CLRVersion) { $ps += ', CLR {0}' -f $PSVersionTable.CLRVersion }
-    $lines = [ordered]@{
+    $fields = [ordered]@{
         'tool'       = (Invoke-Tool @('-Version')).Stdout -join ' '
-        'sha256'     = Get-ToolSha256
+        'sha256'     = (Get-FileHash -LiteralPath $Tool -Algorithm SHA256).Hash
         'powershell' = $ps
         'os'         = Get-OsBuild
         'culture'    = '{0} (UI {1})' -f $culture.Name, [Globalization.CultureInfo]::CurrentUICulture.Name
@@ -139,7 +137,7 @@ function Write-ReportHeader {
         'policy'     = Get-ExecutionPolicy
     }
     Write-Output 'simplesearch self-test'
-    foreach ($k in $lines.Keys) { Write-Output ('{0,-11} {1}' -f ($k + ':'), $lines[$k]) }
+    foreach ($k in $fields.Keys) { Write-Output ('{0,-11} {1}' -f ($k + ':'), $fields[$k]) }
 }
 
 Write-ReportHeader

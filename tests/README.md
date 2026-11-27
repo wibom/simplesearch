@@ -1,6 +1,6 @@
 # Tests
 
-One seam: the command line. `Invoke-SelfTest.ps1` regenerates the fixture search roots (`New-Fixtures.ps1`), runs `simplesearch.ps1` as a child PowerShell process for every case in `Cases.psd1`, and prints one PASS/FAIL line per case plus a summary. Exit 0 = all pass. See ADR-0001.
+One seam: the command line. `Invoke-SelfTest.ps1` regenerates the fixture search roots (`New-Fixtures.ps1`; the bundle ships them prebuilt and passes `-UseExistingFixtures`), runs `simplesearch.ps1` as a child PowerShell process for every case in `Cases.psd1`, and prints one PASS/FAIL line per case plus a summary. Exit 0 = all pass. See ADR-0001.
 
 ## Docker loop (Mac, pwsh 7, arm64)
 
@@ -26,6 +26,6 @@ The report header gives the tool version, the SHA-256 of the tool that actually 
 
 ## Adding a case
 
-Add a fixture in `New-Fixtures.ps1` (its own top-level directory = its own search root) and a row in `Cases.psd1`. Expected hits and skipped items are `/`-separated paths relative to the fixture root; hits are compared order-insensitively, duplicates fail.
+Add a fixture in `New-Fixtures.ps1` (its own top-level directory = its own search root) and a row in `Cases.psd1`. Expected hits and skipped items are `/`-separated paths relative to the fixture root; hits are compared order-insensitively, duplicates fail. Keep `Cases.psd1` saved as UTF-8 with BOM (5.1 reads BOM-less files as ANSI); keep the `.ps1` scripts ASCII (`[char]0xE4` for non-ASCII).
 
 Test scripts must stay Windows PowerShell 5.1-compatible: they also run on Windows via the self-test bundle.

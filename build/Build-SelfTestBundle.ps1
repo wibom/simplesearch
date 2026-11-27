@@ -49,7 +49,8 @@ $bundle = @"
     tool $version, built $built
     expected tool SHA-256: $sha
 
-    Run under Windows PowerShell 5.1:  powershell -NoProfile -File .\simplesearch-selftest.ps1
+    Run under Windows PowerShell 5.1, from a console (not the ISE):
+        powershell -NoProfile -File .\simplesearch-selftest.ps1
     It extracts the tool, the self-test and its fixtures to a temporary directory, runs every case,
     then removes the directory. Paste the whole output back.
 #>
@@ -73,6 +74,7 @@ try {
 }
 finally {
     Remove-Item -LiteralPath `$work -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath `$work) { Write-Output "warning: could not remove `$work" }
 }
 exit `$exitCode
 "@
