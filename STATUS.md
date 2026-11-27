@@ -2,13 +2,13 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| #10 Windows 5.1 recheck | user | 2026-11-27 | Paste new `dist/simplesearch-selftest.ps1` (154.1 KB, sha256 4539E61B…) on 5.1; expect no flicker except one ~few-s bar on the long progress case; send the report (note lines give progress timing) | #10 |
 | `-Term:-Path` doesn't work | user | 2026-11-27 | Triage #12: fix in-session form, try `--`, or accept limit + fix ADR-0002 | #12 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: Windows 5.1 round 82/82 PASS (Server 2019, sv-SE): #10 progress delay confirmed (quick search: no bar; long: 8 updates in 3.1 s, one steady bar)
 - 2026-11-27: 5.1 round 81/81 PASS (#10); flicker seen → progress bar now only after 1 s of searching (quick/long cases)
 - 2026-11-27: #10 closed: throttled Write-Progress (case via in-process run), README.md, help examples checked against README; Docker 77 pass / 6 not run; review found `-Term:-Path` broken → #12
 - 2026-11-27: Windows 5.1 round 80/80 PASS (Server 2019, sv-SE): #8 tracked changes confirmed (12 cases)
