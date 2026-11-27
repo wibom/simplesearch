@@ -2,11 +2,12 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 Windows acceptance + tag | user | 2026-11-27 | Continue README steps on server with the copy already there (its hash `68447AC2…` = release bytes now): Unblock-File, run a search, try `-ShowSkipped`; report; then agent tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
-| Long paths via `\\?\` prefix | queue | 2026-11-27 | After v1: build #14 | #14 |
+| Long paths via `\\?\` prefix | agent | 2026-11-27 | Build #14 (fresh session), then 5.1 round | #14 |
+| Spec #1 (v1) | user | 2026-11-27 | All v1 children closed; decide whether to close #1 | #1 |
 
 ## Done recently
 
+- 2026-11-27: **v1.0.0 tagged + pushed** (70f75a6, tool SHA-256 `68447AC2…`); README steps pass on server; #11 closed
 - 2026-11-27: README hash check failed on server: copy had CRLF, repo LF → tool now stored CRLF byte for byte (`.gitattributes -text`), runner checks ASCII + CRLF; tool SHA-256 now `68447AC2…` (matches server copy); Docker 102 / 6 not run, bundle 101 / 7 (built 19:32 UTC)
 - 2026-11-27: Windows 5.1 round 105/105 PASS (Server 2019, sv-SE) on #13 bundle, SHA + payload match; #13 closed
 - 2026-11-27: #13 built: skipped items counted, one summary line by reason (also before an unexpected exit 2), `-ShowSkipped` lists them; runner adds the switch to search cases and checks the summary against the listed items; Docker 101 pass / 6 not run, bundle 100 / 7
