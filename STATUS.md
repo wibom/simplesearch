@@ -2,12 +2,12 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 Windows acceptance + tag | user | 2026-11-27 | Blocked by #13 (5.1 round); then on server follow README with new `simplesearch.ps1` (verify hash = `5517188A…`, Unblock-File, run a search, try `-ShowSkipped`); then agent tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
-| Skipped items: summary by default, `-ShowSkipped` lists them | user | 2026-11-27 | Run rebuilt bundle on 5.1 (built 19:20 UTC, tool `sha256: 5517188A…`, check `bundle:` line = build output); on pass agent ticks last #13 box, closes #13 | #13 |
+| v1 Windows acceptance + tag | user | 2026-11-27 | On server follow README with the new `simplesearch.ps1` (verify hash = `5517188A…`, Unblock-File, run a search, try `-ShowSkipped`), report; then agent tags + pushes v1.0.0, ticks last 2 boxes, closes #11 | #11 |
 | Long paths via `\\?\` prefix | queue | 2026-11-27 | After v1: build #14 | #14 |
 
 ## Done recently
 
+- 2026-11-27: Windows 5.1 round 105/105 PASS (Server 2019, sv-SE) on #13 bundle, SHA + payload match; #13 closed
 - 2026-11-27: #13 built: skipped items counted, one summary line by reason (also before an unexpected exit 2), `-ShowSkipped` lists them; runner adds the switch to search cases and checks the summary against the listed items; Docker 101 pass / 6 not run, bundle 100 / 7
 - 2026-11-27: README examples tried on server: all work (pipe needs `| Out-File <file>`, not `| <file>`); UNC example not tried (no share access; self-test UNC case via `\\localhost\C$` passes)
 - 2026-11-27: README check on server stopped short: stderr flooded by skipped items (in-session `[Console]::Error`, can't redirect) → #13 filed (blocks #11); `\\?\` long-path ticket #14 filed (post-v1)
