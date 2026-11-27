@@ -77,6 +77,21 @@ function Invoke-Tool([string[]]$Arguments) {
     }
 }
 
+# Progress cannot be seen from outside (the console host draws it, never on a redirected stream), so the tool
+# is run once more in a runspace of this process, where Write-Progress records are collected. Output and exit
+# code are ignored there; the child-process run checks those. The tool writes stderr straight to the console,
+# so in-process it would land in this report: a Progress case must have no skipped items.
+function Get-ToolProgress([string[]]$Arguments) {
+    $ps = [powershell]::Create()
+    try {
+        [void]$ps.AddCommand($Tool)
+        foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
+        [void]$ps.Invoke()
+        return @($ps.Streams.Progress)
+    }
+    finally { $ps.Dispose() }
+}
+
 # Case paths are written with '/'; turn them into full paths under the fixture root (or -Base).
 function Resolve-FixturePath([string]$Relative, [string]$Base = $FixtureRoot) {
     $full = $Base
@@ -100,11 +115,18 @@ function Test-SameItems([string[]]$Expected, [string[]]$Actual) {
     return $true
 }
 
-# Static check: the tool must parse, and (when the parser knows them) use no PowerShell 7-only syntax.
-function Test-ToolSyntax {
+# The tool's syntax tree -> @{ Ast; Errors }.
+function Get-ToolAst {
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Tool, [ref]$tokens, [ref]$errors)
-    $problems = @($errors | ForEach-Object { "parse error line $($_.Extent.StartLineNumber): $($_.Message)" })
+    return @{ Ast = $ast; Errors = $errors }
+}
+
+# Static check: the tool must parse, and (when the parser knows them) use no PowerShell 7-only syntax.
+function Test-ToolSyntax {
+    $parsed = Get-ToolAst
+    $ast = $parsed.Ast
+    $problems = @($parsed.Errors | ForEach-Object { "parse error line $($_.Extent.StartLineNumber): $($_.Message)" })
     $sevenOnly = $ast.FindAll({
             param($n)
             $type = $n.GetType().Name
@@ -118,6 +140,22 @@ function Test-ToolSyntax {
         }, $true)
     $problems += @($sevenOnly | ForEach-Object { "7-only syntax line $($_.Extent.StartLineNumber): $($_.Extent.Text)" })
     return $problems
+}
+
+# Doc check: the command line of every comment-based help example must appear as a line of the README beside
+# the tool, so the two cannot drift apart. -> problems, or $null when there is no README (the bundle ships none).
+function Test-HelpExamplesInReadme {
+    $readme = Join-Path (Split-Path -Parent $Tool) 'README.md'
+    if (-not (Test-Path -LiteralPath $readme)) { return $null }
+    $lines = @(Get-Content -LiteralPath $readme -Encoding UTF8 | ForEach-Object { $_.Trim() })
+    $help = (Get-ToolAst).Ast.GetHelpContent()
+    $problems = @()
+    if (-not $help -or $help.Examples.Count -eq 0) { return @('no help examples found') }
+    foreach ($example in $help.Examples) {
+        $command = @($example -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
+        if ($lines -cnotcontains $command) { $problems += "help example not in README: $command" }
+    }
+    return , $problems
 }
 
 function Get-OsBuild {
@@ -248,6 +286,27 @@ function Invoke-Case($Case, [string]$Base) {
         $why += "skipped: expected $(Format-Items $expectedSkipped), actual $(Format-Items $actualSkipped)"
     }
 
+    # Outside errors (exit 2), stderr holds skipped items only: nothing else (e.g. progress) may leak into it.
+    if ($Case.Exit -ne 2) {
+        $nonSkippedLines = @($r.Stderr | Where-Object { $_ -notmatch '^skipped (file|directory) \(' })
+        if ($nonSkippedLines.Count -gt 0) { $why += "stderr: expected skipped items only, actual $(Format-Items $nonSkippedLines)" }
+    }
+
+    # Progress = @{ Status = <regex>; FewerThan = <n> }: at least one update whose status matches, fewer
+    # than n updates in all (throttled), and the last one clears the bar.
+    if ($Case.ContainsKey('Progress')) {
+        $records = @(Get-ToolProgress $toolArgs)
+        $updates = @($records | Where-Object { $_.RecordType -ne 'Completed' })
+        $statuses = @($updates | ForEach-Object { $_.StatusDescription })
+        if (@($statuses | Where-Object { $_ -match $Case.Progress.Status }).Count -eq 0) {
+            $why += "progress: expected a status /$($Case.Progress.Status)/, actual $(Format-Items $statuses)"
+        }
+        if ($updates.Count -ge $Case.Progress.FewerThan) {
+            $why += "progress: expected fewer than $($Case.Progress.FewerThan) updates, actual $($updates.Count)"
+        }
+        if ($records.Count -eq 0 -or $records[-1].RecordType -ne 'Completed') { $why += 'progress: expected a final Completed record' }
+    }
+
     if ($Case.ContainsKey('StderrMatch') -and (($r.Stderr -join "`n") -notmatch $Case.StderrMatch)) {
         $why += "stderr: expected /$($Case.StderrMatch)/, actual $(Format-Items $r.Stderr)"
     }
@@ -258,6 +317,9 @@ try {
     # Inside the try: whatever setup managed to create is undone in the finally, even if it then failed.
     & $runtimeFixtures -Root $FixtureRoot | ForEach-Object { Write-Output "note: $_" }
     Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ToolSyntax)
+    $readmeProblems = Test-HelpExamplesInReadme
+    if ($null -eq $readmeProblems) { Write-NotRun 'help examples appear in the README' 'no README beside the tool' }
+    else { Write-Result 'help examples appear in the README' @($readmeProblems) }
 
     $uncRoot = Get-UncFixtureRoot
     foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {

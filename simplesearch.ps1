@@ -21,6 +21,8 @@
 
     Anything that could not be searched is listed on stderr as a skipped item, and the search carries on:
         skipped <file|directory> (<reason>): <full path>
+    A progress bar shows the number of files scanned so far; it is never written to stdout or stderr.
+    The tool makes no network calls, writes no files and changes no settings.
 
     Exit codes: 0 = at least one hit, 1 = no hit, 2 = error.
 
@@ -32,7 +34,10 @@
     -Term     The search term: literal text to look for. Letter case is ignored.
     -Include  Search only files whose names match one of these wildcard patterns (* and ?), separated
               by commas. Letter case is ignored. Other files are neither searched nor reported.
+              [...] is a character range: escape a literal [ with a backtick (`[).
     -Version  Print the tool version and exit.
+
+    Requirements, installation, verifying the copy and known limits: see README.md beside this file.
 .EXAMPLE
     .\simplesearch.ps1 C:\data "quick brown"
     Lists every file under C:\data containing "quick brown".
@@ -43,7 +48,11 @@
     .\simplesearch.ps1 C:\data "quick brown" | Out-File hits.txt
     Saves the list of hits to a file.
 .EXAMPLE
+    powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data "quick brown" > hits.txt 2> skipped.txt
+    From cmd.exe: saves hits and skipped items to two files; %ERRORLEVEL% is the exit code.
+.EXAMPLE
     .\simplesearch.ps1 -Version
+    Prints the tool version.
 #>
 # No param() block: arguments are parsed by hand from $args (Read-Arguments), so that every bad command
 # line exits 2. PowerShell's own binder fails before the script runs and exits 1, which reads as "no hit";
@@ -525,10 +534,24 @@ if ($null -ne $cli.Include) {
     catch { Exit-WithError "invalid -Include pattern: $($_.Exception.Message)" }
 }
 
+# Progress: Write-Progress (drawn by the host, never on stdout or stderr), at most every $ProgressIntervalMs:
+# a Write-Progress call per file would cost more than the search on Windows PowerShell 5.1. The first file
+# always shows, so the bar appears at once; the current file shows which one a long read is stuck on.
+$ProgressIntervalMs = 250
+$progressActivity = "Searching $rootPath"
+
 try {
     $script:hitCount = 0
+    $script:scannedCount = 0
+    $script:nextProgressMs = 0
+    $progressClock = [System.Diagnostics.Stopwatch]::StartNew()
     Get-CandidateFile $rootPath $namePatterns | ForEach-Object {
         $file = $_
+        if ($progressClock.ElapsedMilliseconds -ge $script:nextProgressMs) {
+            Write-Progress -Activity $progressActivity -Status "Files scanned: $script:scannedCount" -CurrentOperation $file
+            $script:nextProgressMs = $progressClock.ElapsedMilliseconds + $ProgressIntervalMs
+        }
+        $script:scannedCount++
         try { $isHit = Test-FileContainsTerm $file $Term }
         catch { Write-SkippedItem 'file' (Get-SkipReason $_ 'file' $file) $file; return }
         if ($isHit) {
@@ -541,6 +564,7 @@ catch {
     # Anything unexpected must not look like "no hit" (exit 1).
     Exit-WithError $_.Exception.Message
 }
+finally { Write-Progress -Activity $progressActivity -Completed }
 
 if ($script:hitCount -gt 0) { exit 0 }
 exit 1

@@ -4,7 +4,10 @@
 #       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex),
 #       OnlyOn ('Windows' or 'Unix'; skipped with a notice elsewhere), Unc ($true: root and paths via \\localhost\<drive>$),
 #       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which),
-#       SkipReason (with HitOrSkippedUnder: the reason that item must carry when it is skipped).
+#       SkipReason (with HitOrSkippedUnder: the reason that item must carry when it is skipped),
+#       Progress (@{ Status = regex; FewerThan = n }: Write-Progress updates, seen by an extra in-process run;
+#       the case must have no skipped items, which would print into the report).
+# Every case with Exit 0 or 1 also requires stderr to hold skipped items only.
 # Fixtures a zip cannot hold (links, ACLs, attributes, long paths) come from New-RuntimeFixtures.ps1.
 @{
     Cases = @(
@@ -15,6 +18,9 @@
         @{ Name = 'nested: hits at every depth, non-hits left out'
             Root = 'nested'; Term = 'needle'
             Hits = @('nested/top.txt', 'nested/a/mid.txt', 'nested/a/b/c/deep.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'progress: a throttled files-scanned count via Write-Progress; stdout holds only hits'
+            Root = 'progress'; Term = 'needle'; Hits = @('progress/f050.txt'); Skipped = @(); Exit = 0
+            Progress = @{ Status = '^Files scanned: \d+$'; FewerThan = 100 } }
         @{ Name = 'once: a file with many occurrences is listed once'
             Root = 'repeat'; Term = 'needle'; Hits = @('repeat/many.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'case: letter case of the term is ignored'

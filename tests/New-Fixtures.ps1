@@ -116,6 +116,10 @@ Write-Fixture 'nested/a/b/none.txt' "no match here`n"
 # repeat: the term on many lines of one file
 Write-Fixture 'repeat/many.txt' (("needle`n" * 50) + "needle needle needle`n")
 
+# progress: enough files that a progress update per file would show; one hit among them
+for ($i = 1; $i -le 100; $i++) { Write-Fixture ('progress/f{0:D3}.txt' -f $i) "file $i`n" }
+Write-Fixture 'progress/f050.txt' "file 50 holds the needle`n"
+
 # literal: terms with regex and wildcard metacharacters, plus bait files that would match if the term were a pattern
 Write-Fixture 'literal/regex.txt' "say a.c*(x) now`n"
 Write-Fixture 'literal/regex-bait.txt' "abccx`n"
