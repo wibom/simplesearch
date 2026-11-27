@@ -22,6 +22,12 @@
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'
             Root = 'basic'; Term = ''; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search term' }
+        @{ Name = 'error: unknown parameter exits 2'
+            Root = 'basic'; Term = 'quick'; Args = @('-Bogus'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Bogus' }
+        @{ Name = 'error: extra positional argument exits 2'
+            Root = 'basic'; Term = 'quick'; Args = @('extra'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'extra' }
+        @{ Name = 'error: -Version combined with a search exits 2'
+            Root = 'basic'; Term = 'quick'; Args = @('-Version'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Version' }
         @{ Name = 'version: -Version prints the tool version'
             Args = @('-Version'); Skipped = @(); Exit = 0; StdoutMatch = '^simplesearch \d+\.\d+\.\d+$' }
     )

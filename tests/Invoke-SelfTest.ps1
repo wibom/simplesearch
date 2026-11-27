@@ -62,7 +62,7 @@ function Resolve-FixturePath([string]$Relative) {
     return $full
 }
 
-function Format-List([string[]]$Items) {
+function Format-Items([string[]]$Items) {
     if (-not $Items -or $Items.Count -eq 0) { return '(none)' }
     return ($Items -join ' | ')
 }
@@ -101,12 +101,18 @@ Write-Output ("PowerShell {0} ({1}) on {2}" -f $PSVersionTable.PSVersion, $PSVer
 
 & (Join-Path $PSScriptRoot 'New-Fixtures.ps1') -Root $FixtureRoot
 
-$passed = 0
-$failed = 0
+$script:passed = 0
+$script:failed = 0
 
-$syntaxProblems = @(Test-ToolSyntax)
-if ($syntaxProblems.Count -eq 0) { $passed++; Write-Output 'PASS  tool uses Windows PowerShell 5.1 syntax only' }
-else { $failed++; Write-Output 'FAIL  tool uses Windows PowerShell 5.1 syntax only'; $syntaxProblems | ForEach-Object { Write-Output "        $_" } }
+# One PASS/FAIL line per case; on failure, one indented line per problem (expected vs actual).
+function Write-Result([string]$Name, [string[]]$Problems) {
+    if (-not $Problems -or $Problems.Count -eq 0) { $script:passed++; Write-Output "PASS  $Name"; return }
+    $script:failed++
+    Write-Output "FAIL  $Name"
+    $Problems | ForEach-Object { Write-Output "        $_" }
+}
+
+Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ToolSyntax)
 
 foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
     $toolArgs = @()
@@ -122,13 +128,13 @@ foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
 
     if ($case.ContainsKey('StdoutMatch')) {
         if (($r.Stdout -join "`n") -notmatch $case.StdoutMatch) {
-            $why += "stdout: expected /$($case.StdoutMatch)/, actual $(Format-List $r.Stdout)"
+            $why += "stdout: expected /$($case.StdoutMatch)/, actual $(Format-Items $r.Stdout)"
         }
     }
     else {
         $expectedHits = @($case.Hits | ForEach-Object { Resolve-FixturePath $_ })
         if (-not (Test-SameItems $expectedHits $r.Stdout)) {
-            $why += "hits: expected $(Format-List $expectedHits), actual $(Format-List $r.Stdout)"
+            $why += "hits: expected $(Format-Items $expectedHits), actual $(Format-Items $r.Stdout)"
         }
     }
 
@@ -136,17 +142,16 @@ foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
     $actualSkipped = @($r.Stderr | ForEach-Object { if ($_ -match '^skipped (file|directory) \([^)]*\): (.*)$') { $Matches[2] } })
     $expectedSkipped = @($case.Skipped | ForEach-Object { Resolve-FixturePath $_ })
     if (-not (Test-SameItems $expectedSkipped $actualSkipped)) {
-        $why += "skipped: expected $(Format-List $expectedSkipped), actual $(Format-List $actualSkipped)"
+        $why += "skipped: expected $(Format-Items $expectedSkipped), actual $(Format-Items $actualSkipped)"
     }
 
     if ($case.ContainsKey('StderrMatch') -and (($r.Stderr -join "`n") -notmatch $case.StderrMatch)) {
-        $why += "stderr: expected /$($case.StderrMatch)/, actual $(Format-List $r.Stderr)"
+        $why += "stderr: expected /$($case.StderrMatch)/, actual $(Format-Items $r.Stderr)"
     }
 
-    if ($why.Count -eq 0) { $passed++; Write-Output "PASS  $($case.Name)" }
-    else { $failed++; Write-Output "FAIL  $($case.Name)"; $why | ForEach-Object { Write-Output "        $_" } }
+    Write-Result $case.Name $why
 }
 
-Write-Output ("{0} passed, {1} failed" -f $passed, $failed)
-if ($failed -gt 0) { exit 1 }
+Write-Output ("{0} passed, {1} failed" -f $script:passed, $script:failed)
+if ($script:failed -gt 0) { exit 1 }
 exit 0

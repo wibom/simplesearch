@@ -22,16 +22,11 @@
 .EXAMPLE
     .\simplesearch.ps1 -Version
 #>
-[CmdletBinding(DefaultParameterSetName = 'Search')]
+# Deliberately not an advanced script ([CmdletBinding]/[Parameter]): binding errors there exit 1,
+# which would read as "no hit". Unknown or extra arguments land in $args and are rejected below.
 param(
-    [Parameter(ParameterSetName = 'Search', Position = 0)]
     [string]$Path,
-
-    [Parameter(ParameterSetName = 'Search', Position = 1)]
-    [AllowEmptyString()]
     [string]$Term,
-
-    [Parameter(ParameterSetName = 'Version', Mandatory = $true)]
     [switch]$Version
 )
 
@@ -45,18 +40,21 @@ function Exit-WithError([string]$Message) {
     exit 2
 }
 
-function Test-FileContainsTerm([string]$FilePath, [string]$Needle) {
+function Test-FileContainsTerm([string]$FilePath, [string]$SearchTerm) {
     $reader = New-Object System.IO.StreamReader($FilePath, (New-Object System.Text.UTF8Encoding($false)), $true)
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
-            if ($line.IndexOf($Needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+            if ($line.IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
         }
         return $false
     }
     finally { $reader.Dispose() }
 }
 
+if ($args.Count -gt 0) { Exit-WithError "unexpected argument(s): $($args -join ' ')" }
+
 if ($Version) {
+    if ($Path -or $Term) { Exit-WithError '-Version cannot be combined with a search' }
     Write-Output "simplesearch $ToolVersion"
     exit 0
 }
@@ -67,6 +65,7 @@ if (-not (Test-Path -LiteralPath $Path -PathType Container)) { Exit-WithError "s
 
 try {
     $hitCount = 0
+    # Placeholder walk; ticket #4 replaces it with the spec's own walker (no junctions, continue past errors).
     foreach ($file in (Get-ChildItem -LiteralPath $Path -Recurse -File -Force)) {
         if (Test-FileContainsTerm $file.FullName $Term) {
             Write-Output $file.FullName

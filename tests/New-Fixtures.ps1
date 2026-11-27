@@ -11,7 +11,7 @@ param([Parameter(Mandatory = $true)][string]$Root)
 $ErrorActionPreference = 'Stop'
 
 if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
-[void](New-Item -ItemType Directory -Path $Root)
+[void][IO.Directory]::CreateDirectory($Root)
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
@@ -20,7 +20,7 @@ function Write-Fixture([string]$Relative, [string]$Text) {
     $full = $Root
     foreach ($part in ($Relative -split '/')) { $full = Join-Path $full $part }
     $dir = Split-Path -Parent $full
-    if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+    if (-not (Test-Path -LiteralPath $dir)) { [void][IO.Directory]::CreateDirectory($dir) }
     [IO.File]::WriteAllText($full, $Text, $utf8NoBom)
 }
 
