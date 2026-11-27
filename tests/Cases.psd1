@@ -3,7 +3,8 @@
 # Keys: Name, Root, Term, Include, Args (extra raw arguments), Hits, Skipped, Exit,
 #       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex),
 #       OnlyOn ('Windows' or 'Unix'; skipped with a notice elsewhere), Unc ($true: root and paths via \\localhost\<drive>$),
-#       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which).
+#       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which),
+#       SkipReason (with HitOrSkippedUnder: the reason that item must carry when it is skipped).
 # Fixtures a zip cannot hold (links, ACLs, attributes, long paths) come from New-RuntimeFixtures.ps1.
 @{
     Cases = @(
@@ -54,7 +55,7 @@
         @{ Name = 'denied + include: non-matching files are not reported, an unlistable directory still is'
             OnlyOn = 'Windows'; Root = 'denied'; Term = 'needle'; Include = @('*.log'); Hits = @(); Skipped = @('denied/locked'); Exit = 1 }
         @{ Name = 'long path: a path over 260 characters is a hit or a skipped item; the search continues'
-            OnlyOn = 'Windows'; Root = 'longpath'; Term = 'needle'; HitOrSkippedUnder = 'longpath/deep'
+            OnlyOn = 'Windows'; Root = 'longpath'; Term = 'needle'; HitOrSkippedUnder = 'longpath/deep'; SkipReason = 'path too long'
             Hits = @('longpath/after.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'unc: a UNC search root works and hits are printed as UNC paths'
             OnlyOn = 'Windows'; Unc = $true; Root = 'basic'; Term = 'quick brown'; Hits = @('basic/hit.txt'); Skipped = @(); Exit = 0 }

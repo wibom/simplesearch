@@ -55,13 +55,20 @@ function Write-SkippedItem([string]$Kind, [string]$Reason, [string]$ItemPath) {
 }
 
 # Short reason for a skipped item, from the error that made it unreadable.
-function Get-SkipReason([System.Management.Automation.ErrorRecord]$ErrorRecord) {
+function Get-SkipReason([System.Management.Automation.ErrorRecord]$ErrorRecord, [string]$Kind, [string]$ItemPath) {
     $e = $ErrorRecord.Exception
     # Method calls from PowerShell wrap the .NET exception.
     while ($e -is [System.Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
     if ($e -is [UnauthorizedAccessException] -or $e -is [System.Security.SecurityException]) { return 'access denied' }
     if ($e -is [System.IO.PathTooLongException]) { return 'path too long' }
-    if ($e -is [System.IO.FileNotFoundException] -or $e -is [System.IO.DirectoryNotFoundException]) { return 'not found' }
+    if ($e -is [System.IO.FileNotFoundException] -or $e -is [System.IO.DirectoryNotFoundException]) {
+        # Windows PowerShell 5.1 is not long-path aware: Win32 answers 'not found' for a path at or over
+        # MAX_PATH (260; 248 for a directory) that the walker just listed (seen on Server 2019).
+        $limit = 260
+        if ($Kind -eq 'directory') { $limit = 248 }
+        if ([Environment]::OSVersion.Platform -eq 'Win32NT' -and $ItemPath.Length -ge $limit) { return 'path too long' }
+        return 'not found'
+    }
     # Parentheses would end the reason early for anyone parsing the line; keep it on one line.
     return (($e.Message -replace '[\r\n]+', ' ').Trim() -replace '\(', '[' -replace '\)', ']')
 }
@@ -110,7 +117,7 @@ function Get-CandidateFile([string]$RootPath, $NamePatterns) {
         $dirPath = $stack.Pop()
         # A whole directory at a time: either it is listed, or it is one skipped item.
         try { $entries = (New-Object System.IO.DirectoryInfo($dirPath)).GetFileSystemInfos() }
-        catch { Write-SkippedItem 'directory' (Get-SkipReason $_) $dirPath; continue }
+        catch { Write-SkippedItem 'directory' (Get-SkipReason $_ 'directory' $dirPath) $dirPath; continue }
         $subdirs = New-Object 'System.Collections.Generic.List[string]'
         foreach ($entry in $entries) {
             $entryPath = [System.IO.Path]::Combine($dirPath, $entry.Name)
@@ -225,7 +232,7 @@ try {
     Get-CandidateFile $rootPath $namePatterns | ForEach-Object {
         $file = $_
         try { $isHit = Test-FileContainsTerm $file $Term }
-        catch { Write-SkippedItem 'file' (Get-SkipReason $_) $file; return }
+        catch { Write-SkippedItem 'file' (Get-SkipReason $_ 'file' $file) $file; return }
         if ($isHit) {
             Write-Output $file
             $script:hitCount++

@@ -219,7 +219,12 @@ function Invoke-Case($Case, [string]$Base) {
             $why += "under $($Case.HitOrSkippedUnder): expected one hit or skipped item, actual hits $(Format-Items $underHits), skipped $(Format-Items @($underSkipped | ForEach-Object { $_.Path }))"
         }
         elseif ($underHits.Count -eq 1) { $notes += "read as a hit: $($underHits[0])" }
-        else { $notes += "skipped $($underSkipped[0].Kind) ($($underSkipped[0].Reason)): $($underSkipped[0].Path)" }
+        else {
+            $notes += "skipped $($underSkipped[0].Kind) ($($underSkipped[0].Reason)): $($underSkipped[0].Path)"
+            if ($Case.ContainsKey('SkipReason') -and $underSkipped[0].Reason -ne $Case.SkipReason) {
+                $why += "under $($Case.HitOrSkippedUnder): expected reason '$($Case.SkipReason)', actual '$($underSkipped[0].Reason)'"
+            }
+        }
     }
 
     if ($Case.ContainsKey('StdoutMatch')) {
