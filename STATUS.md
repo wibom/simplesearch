@@ -8,6 +8,7 @@
 
 ## Done recently
 
+- 2026-11-27: README examples tried on server: all work (pipe needs `| Out-File <file>`, not `| <file>`); UNC example not tried (no share access; self-test UNC case via `\\localhost\C$` passes)
 - 2026-11-27: README check on server stopped short: stderr flooded by skipped items (in-session `[Console]::Error`, can't redirect) → #13 filed (blocks #11); `\\?\` long-path ticket #14 filed (post-v1)
 - 2026-11-27: Windows 5.1 round 99/99 PASS on 1.0.0 bundle (Server 2019, sv-SE), SHA + payload match; probe: LongPathsEnabled=0, plain long read fails, `\\?\` read works → research note Q4/Q5 answered; #11 boxes 1-3 ticked
 - 2026-11-27: #11 agent part: version 1.0.0, long-path + junction findings in research note (long-path question partly open), `long path probe:` note added to Windows runtime fixtures, bundle rebuilt; Docker 95 pass / 6 not run, bundle 94 / 7
