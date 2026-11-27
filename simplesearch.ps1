@@ -4,7 +4,9 @@
 .DESCRIPTION
     Searches the search root recursively and prints the full path of every hit (a file containing
     the search term within one line), one per line, on stdout. Letter case is ignored and the search
-    term is taken literally. Hidden and system files are searched; Word's ~$ owner files are ignored.
+    term is taken literally. Word documents (.docx, .docm) are searched by their text, one paragraph being
+    one line; legacy .doc files and encrypted or damaged Word documents are skipped items. Hidden and system
+    files are searched; Word's ~$ owner files are ignored.
     Junctions and symbolic links to directories (and other directory links, such as DFS links and
     OneDrive folders) are not followed; they are listed as skipped items.
 
@@ -43,6 +45,9 @@ $ErrorActionPreference = 'Stop'
 
 $ToolVersion = '0.1.0'
 
+# ZipArchive (.NET Framework 4.5+); Windows PowerShell 5.1 does not load it by itself.
+Add-Type -AssemblyName System.IO.Compression
+
 # Errors go to stderr as one plain line (no PowerShell error record formatting), then exit 2.
 function Exit-WithError([string]$Message) {
     [Console]::Error.WriteLine("simplesearch: $Message")
@@ -54,11 +59,16 @@ function Write-SkippedItem([string]$Kind, [string]$Reason, [string]$ItemPath) {
     [Console]::Error.WriteLine("skipped $Kind ($Reason): $ItemPath")
 }
 
+# The .NET exception behind an error: method calls from PowerShell wrap it.
+function Get-InnerException([System.Management.Automation.ErrorRecord]$ErrorRecord) {
+    $e = $ErrorRecord.Exception
+    while ($e -is [System.Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
+    return $e
+}
+
 # Short reason for a skipped item, from the error that made it unreadable.
 function Get-SkipReason([System.Management.Automation.ErrorRecord]$ErrorRecord, [string]$Kind, [string]$ItemPath) {
-    $e = $ErrorRecord.Exception
-    # Method calls from PowerShell wrap the .NET exception.
-    while ($e -is [System.Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
+    $e = Get-InnerException $ErrorRecord
     if ($e -is [UnauthorizedAccessException] -or $e -is [System.Security.SecurityException]) { return 'access denied' }
     if ($e -is [System.IO.PathTooLongException]) { return 'path too long' }
     if ($e -is [System.IO.FileNotFoundException] -or $e -is [System.IO.DirectoryNotFoundException]) {
@@ -73,10 +83,15 @@ function Get-SkipReason([System.Management.Automation.ErrorRecord]$ErrorRecord, 
     return (($e.Message -replace '[\r\n]+', ' ').Trim() -replace '\(', '[' -replace '\)', ']')
 }
 
-function Test-FileContainsTerm([string]$FilePath, [string]$SearchTerm) {
-    # Shared read/write/delete: a file another program has open (e.g. a log being written) can still be read.
-    $stream = New-Object System.IO.FileStream($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+# A file opened for reading, shared read/write/delete: a file another program has open (e.g. a log being
+# written, a document open in Word) can still be read.
+function Open-SharedFile([string]$FilePath) {
+    New-Object System.IO.FileStream($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
         ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+}
+
+function Test-TextFileContainsTerm([string]$FilePath, [string]$SearchTerm) {
+    $stream = Open-SharedFile $FilePath
     $reader = New-Object System.IO.StreamReader($stream, (New-Object System.Text.UTF8Encoding($false)), $true)
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
@@ -85,6 +100,127 @@ function Test-FileContainsTerm([string]$FilePath, [string]$SearchTerm) {
         return $false
     }
     finally { $reader.Dispose() }
+}
+
+# Word reader. Elements are matched by namespace + local name (DrawingML and Office Math have their own 't').
+$WordNamespaces = @('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main')
+$ContentTypesNamespace = 'http://schemas.openxmlformats.org/package/2006/content-types'
+# Text-bearing parts, by content type (part names are only a convention).
+$WordTextContentTypes = @(
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
+    'application/vnd.ms-word.document.macroEnabled.main+xml'
+)
+# A password-protected .docx is an OLE compound file holding the encrypted package, not a zip.
+$OleSignature = 'D0-CF-11-E0-A1-B1-1A-E1'
+
+function New-XmlReader([System.IO.Stream]$Stream) {
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $settings.IgnoreComments = $true
+    $settings.IgnoreProcessingInstructions = $true
+    [System.Xml.XmlReader]::Create($Stream, $settings)
+}
+
+# The parts of a Word package whose text is searched, in package order. Part names are matched case-insensitively (OPC).
+function Get-WordTextPart($Zip) {
+    $defaults = New-Object System.Collections.Hashtable ([StringComparer]::OrdinalIgnoreCase)
+    $overrides = New-Object System.Collections.Hashtable ([StringComparer]::OrdinalIgnoreCase)
+    $typesEntry = $null
+    foreach ($entry in $Zip.Entries) { if ($entry.FullName -eq '[Content_Types].xml') { $typesEntry = $entry } }
+    if (-not $typesEntry) { throw (New-Object System.IO.InvalidDataException 'no [Content_Types].xml') }
+    $stream = $typesEntry.Open()
+    $reader = New-XmlReader $stream
+    try {
+        while ($reader.Read()) {
+            if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.NamespaceURI -ne $ContentTypesNamespace) { continue }
+            if ($reader.LocalName -eq 'Default') { $defaults[$reader.GetAttribute('Extension')] = $reader.GetAttribute('ContentType') }
+            elseif ($reader.LocalName -eq 'Override') { $overrides[$reader.GetAttribute('PartName')] = $reader.GetAttribute('ContentType') }
+        }
+    }
+    finally { $reader.Dispose(); $stream.Dispose() }
+    foreach ($entry in $Zip.Entries) {
+        $partName = '/' + $entry.FullName
+        $type = $overrides[$partName]
+        if (-not $type) { $type = $defaults[[System.IO.Path]::GetExtension($partName).TrimStart('.')] }
+        # Content types are case-insensitive (-contains ignores case).
+        if ($type -and $WordTextContentTypes -contains $type) { $entry }
+    }
+}
+
+# True when one paragraph of the WordprocessingML part holds the search term. Paragraph buffers sit on a
+# stack: a paragraph nested in a text box neither merges with nor hides its host paragraph. Runs are joined;
+# tabs and manual line breaks stay inside the paragraph.
+function Test-WordPartContainsTerm($Entry, [string]$SearchTerm) {
+    $stream = $Entry.Open()
+    $reader = New-XmlReader $stream
+    $paragraphs = New-Object 'System.Collections.Generic.Stack[System.Text.StringBuilder]'
+    try {
+        [void]$reader.Read()
+        while (-not $reader.EOF) {
+            $inWordNamespace = $WordNamespaces -contains $reader.NamespaceURI
+            if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element -and $inWordNamespace) {
+                $name = $reader.LocalName
+                # Properties hold no text, but w:pPr/w:tabs/w:tab defines tab stops.
+                if ($name -eq 'pPr' -or $name -eq 'rPr') { $reader.Skip(); continue }
+                if ($name -eq 'p') {
+                    if (-not $reader.IsEmptyElement) { $paragraphs.Push((New-Object System.Text.StringBuilder)) }
+                }
+                elseif ($paragraphs.Count -gt 0) {
+                    $paragraph = $paragraphs.Peek()
+                    if ($name -eq 't') { [void]$paragraph.Append($reader.ReadElementContentAsString()); continue }
+                    if ($name -eq 'tab' -or $name -eq 'ptab') { [void]$paragraph.Append("`t") }
+                    elseif ($name -eq 'br' -or $name -eq 'cr') { [void]$paragraph.Append("`n") }
+                    elseif ($name -eq 'noBreakHyphen') { [void]$paragraph.Append('-') }
+                }
+            }
+            elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $inWordNamespace -and $reader.LocalName -eq 'p' -and $paragraphs.Count -gt 0) {
+                if ($paragraphs.Pop().ToString().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+            }
+            [void]$reader.Read()
+        }
+        return $false
+    }
+    finally { $reader.Dispose(); $stream.Dispose() }
+}
+
+function Test-WordDocumentContainsTerm([string]$FilePath, [string]$SearchTerm) {
+    $stream = Open-SharedFile $FilePath
+    try {
+        $head = New-Object byte[] 8
+        $count = $stream.Read($head, 0, 8)
+        if ($count -eq 8 -and [BitConverter]::ToString($head) -eq $OleSignature) {
+            throw (New-Object System.IO.InvalidDataException 'encrypted, or in legacy .doc format')
+        }
+        [void]$stream.Seek(0, [System.IO.SeekOrigin]::Begin)
+        try {
+            $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read, $true)
+            try {
+                $parts = @(Get-WordTextPart $zip)
+                if ($parts.Count -eq 0) { throw (New-Object System.IO.InvalidDataException 'no document part') }
+                foreach ($part in $parts) { if (Test-WordPartContainsTerm $part $SearchTerm) { return $true } }
+                return $false
+            }
+            finally { $zip.Dispose() }
+        }
+        catch {
+            # Not a zip, a damaged entry, malformed XML or a DTD: one reason for all.
+            $e = Get-InnerException $_
+            if ($e -is [System.IO.InvalidDataException] -or $e -is [System.Xml.XmlException]) {
+                throw (New-Object System.IO.InvalidDataException 'not a valid Word document')
+            }
+            throw
+        }
+    }
+    finally { $stream.Dispose() }
+}
+
+# Classifier: picks the reader by file type. Throws (-> skipped item) for what cannot be searched.
+function Test-FileContainsTerm([string]$FilePath, [string]$SearchTerm) {
+    $extension = [System.IO.Path]::GetExtension($FilePath)
+    if ($extension -eq '.docx' -or $extension -eq '.docm') { return Test-WordDocumentContainsTerm $FilePath $SearchTerm }
+    if ($extension -eq '.doc') { throw (New-Object System.IO.InvalidDataException 'legacy .doc format, not supported') }
+    return Test-TextFileContainsTerm $FilePath $SearchTerm
 }
 
 # -Include patterns: each argument may itself hold comma-separated patterns ('-File' passes '*.a,*.b' as one string).

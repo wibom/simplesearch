@@ -59,6 +59,41 @@
             Hits = @('longpath/after.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'unc: a UNC search root works and hits are printed as UNC paths'
             OnlyOn = 'Windows'; Unc = $true; Root = 'basic'; Term = 'quick brown'; Hits = @('basic/hit.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term in a body paragraph of a .docx is a hit'
+            Root = 'word'; Term = 'some body text'; Hits = @('word/body.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term in a body paragraph of a .docm is a hit'
+            Root = 'word'; Term = 'macro body'; Hits = @('word/macro.docm'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term split across several runs is a hit'
+            Root = 'word'; Term = 'split term'; Hits = @('word/split.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term spanning two paragraphs is not a hit'
+            Root = 'word'; Term = 'crossover'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: a tab is text within the paragraph'
+            Root = 'word'; Term = "tab`tstop and break"; Hits = @('word/tabs.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a tab stop in the paragraph properties is not text'
+            Root = 'word'; Term = "`ttab"; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: words either side of a manual line break are not joined'
+            Root = 'word'; Term = 'breakdance'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: words either side of a carriage return are not joined'
+            Root = 'word'; Term = 'carriagereturn'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: a non-breaking hyphen is a hyphen'
+            Root = 'word'; Term = 'e-mail'; Hits = @('word/tabs.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: the main part is found by content type, not by part name'
+            Root = 'word'; Term = 'oddly placed'; Hits = @('word/odd.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a part named like the main part but of another content type is not searched'
+            Root = 'word'; Term = 'decoy body'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: unsearchable Word documents are skipped items; the search continues'
+            Root = 'word-bad'; Term = 'needle'; Hits = @('word-bad/ok.docx')
+            Skipped = @('word-bad/old.doc', 'word-bad/encrypted.docx', 'word-bad/corrupt.docx', 'word-bad/notword.docx', 'word-bad/malformed.docx', 'word-bad/dtd.docx'); Exit = 0 }
+        @{ Name = 'word: a legacy .doc is skipped as such'
+            Root = 'word-bad'; Term = 'needle'; Include = @('old.doc'); Hits = @(); Skipped = @('word-bad/old.doc'); Exit = 1
+            StderrMatch = '^skipped file \(legacy \.doc format, not supported\): ' }
+        @{ Name = 'word: an encrypted .docx (OLE container) is skipped as such'
+            Root = 'word-bad'; Term = 'needle'; Include = @('encrypted.docx'); Hits = @(); Skipped = @('word-bad/encrypted.docx'); Exit = 1
+            StderrMatch = '^skipped file \(encrypted, or in legacy \.doc format\): ' }
+        @{ Name = 'word: not a zip, no Word package, malformed XML or a DTD: skipped as not a valid Word document'
+            Root = 'word-bad'; Term = 'needle'; Include = @('corrupt.docx', 'notword.docx', 'malformed.docx', 'dtd.docx'); Hits = @()
+            Skipped = @('word-bad/corrupt.docx', 'word-bad/notword.docx', 'word-bad/malformed.docx', 'word-bad/dtd.docx'); Exit = 1
+            StderrMatch = '^(?:skipped file \(not a valid Word document\): [^\n]*\n?){4}$' }
         @{ Name = 'error: missing search root exits 2 with a message'
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'
