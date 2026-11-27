@@ -6,7 +6,10 @@
 #       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which),
 #       SkipReason (with HitOrSkippedUnder: the reason that item must carry when it is skipped),
 #       Progress (@{ MinUpdates = n; FewerThan = n; Status = regex }: Write-Progress updates, seen by an extra in-process run;
-#       the case must have no skipped items, which would print into the report).
+#       the case must have no skipped items, which would print into the report),
+#       Session (text typed after the tool and its Root/Term/Include in a PowerShell session, parsed by PowerShell
+#       itself; run in a runspace instead of a child process. Not with Args. Stderr is not captured, so the
+#       case must expect no skipped items and no error).
 # Every case with Exit 0 or 1 also requires stderr to hold skipped items only.
 # Fixtures a zip cannot hold (links, ACLs, attributes, long paths) come from New-RuntimeFixtures.ps1.
 @{
@@ -195,6 +198,18 @@
             Args = @('-Path'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Path' }
         @{ Name = 'error: a parameter given twice exits 2'
             Args = @('-Term', 'quick', 'somewhere', '-term', 'brown'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Term' }
+        @{ Name = 'named: in a PowerShell session, -Term:-Path searches for the text -Path'
+            Root = 'param-terms'; Session = '-Term:-Path'; Hits = @('param-terms/path.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'named: after --, every argument is a value: -- -Path searches for the text -Path'
+            Root = 'param-terms'; Args = @('--', '-Path'); Hits = @('param-terms/path.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'named: after --, -Include is a search term, not a parameter'
+            Root = 'param-terms'; Args = @('--', '-Include'); Hits = @('param-terms/include.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'named: a lone -- as the last argument is the search term'
+            Root = 'param-terms'; Args = @('--'); Hits = @('param-terms/dashes.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'named: -- given as the value of -Term is the search term'
+            Root = 'param-terms'; Args = @('-Term', '--'); Hits = @('param-terms/dashes.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'error: an extra argument after -- exits 2'
+            Root = 'param-terms'; Args = @('--', '-Path', 'extra'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'extra' }
         @{ Name = 'named: -Term by name, parameter names in any letter case, -Name:value form'
             Root = 'include'; Args = @('-term', 'needle', '-INCLUDE:*.log'); Hits = @('include/c.log'); Skipped = @(); Exit = 0 }
         @{ Name = 'version: -Version prints the tool version'

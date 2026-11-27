@@ -161,8 +161,14 @@ Command line:
 
 - `Get-Help` shows no SYNTAX or PARAMETERS sections and parameter names are not tab-completed: the tool
   reads its arguments itself, so that every bad command line exits 2. The help text describes the parameters.
-- Parameter names cannot be abbreviated (`-Inc` is not `-Include`). A search term that is exactly a
-  parameter name (`-Path`, `-Term`, `-Include`, `-Version`, in any letter case) cannot be searched for.
+- Parameter names cannot be abbreviated (`-Inc` is not `-Include`).
+- A search term that is exactly a parameter name (`-Path`, `-Term`, `-Include`, `-Version`, in any letter
+  case) needs a special form, which depends on how the tool is run:
+  - in a PowerShell session: `.\simplesearch.ps1 C:\data -Term:-Path`
+  - from cmd.exe (`powershell -File`): `powershell -NoProfile -File C:\tools\simplesearch.ps1 C:\data -- -Path`
+
+  Every argument after `--` is a value. (In a session PowerShell removes the `--` itself, and
+  `powershell -File` drops the colon of `-Term:-Path`, so neither form works both ways.)
 - `-Include` patterns are PowerShell wildcards: `[...]` is a character range, so a literal `[` needs a
   backtick: ``-Include 'report`[1].txt'``.
 - When the tool runs as its own process (`powershell -File ...` from cmd.exe or another program), hits are

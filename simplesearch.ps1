@@ -32,7 +32,9 @@
 
     -Path     The search root: the directory to search, including all subdirectories. A local path or a
               UNC path (\\server\share\dir).
-    -Term     The search term: literal text to look for. Letter case is ignored.
+    -Term     The search term: literal text to look for. Letter case is ignored. A term that is exactly a
+              parameter name: -Term:-Path in a PowerShell session; -- -Path from cmd.exe (powershell -File).
+              Every argument after -- is a value.
     -Include  Search only files whose names match one of these wildcard patterns (* and ?), separated
               by commas. Letter case is ignored. Other files are neither searched nor reported.
               [...] is a character range: escape a literal [ with a backtick (`[).
@@ -446,6 +448,8 @@ function Get-CandidateFile([string]$RootPath, $NamePatterns) {
 # Parses the command line like PowerShell would for this script: -Path and -Term by name or by position
 # (in that order), -Include <patterns>, -Version; names in any letter case, also as -Name:value.
 # Only these exact names are parameters; any other argument is a value (so a term may start with '-').
+# An empty inline value (-Term: x) takes the next argument whatever it is; every argument after -- is a value,
+# and a lone -- as the last argument is a value itself. Why both forms exist: docs/adr/0002.
 $ParameterNames = @{ path = 'Path'; term = 'Term'; include = 'Include'; version = 'Version' }
 
 # '-Name' or '-Name:value' for one of $ParameterNames (any letter case) -> @{ Name; HasInline; Inline }, else $null.
@@ -460,10 +464,13 @@ function Read-Arguments([object[]]$Arguments) {
     $parsed = @{ Path = $null; Term = $null; Include = $null; Version = $false }
     $named = @{}
     $extra = @()
+    $afterEndOfParameters = $false
     $i = 0
     while ($i -lt $Arguments.Count) {
         $arg = $Arguments[$i]
         $i++
+        if ($afterEndOfParameters) { $extra += , $arg; continue }
+        if ($arg -is [string] -and $arg -eq '--' -and $i -lt $Arguments.Count) { $afterEndOfParameters = $true; continue }
         $token = Get-ParameterToken $arg
         if (-not $token) { $extra += , $arg; continue }
         $name = $token.Name
@@ -477,7 +484,7 @@ function Read-Arguments([object[]]$Arguments) {
             continue
         }
         if ($hasInline -and $inline) { $value = $inline }
-        elseif ($i -lt $Arguments.Count -and -not (Get-ParameterToken $Arguments[$i])) {
+        elseif ($i -lt $Arguments.Count -and ($hasInline -or -not (Get-ParameterToken $Arguments[$i]))) {
             $value = $Arguments[$i]
             $i++
         }

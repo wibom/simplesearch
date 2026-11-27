@@ -77,19 +77,31 @@ function Invoke-Tool([string[]]$Arguments) {
     }
 }
 
-# Progress cannot be seen from outside (the console host draws it, never on a redirected stream), so the tool
-# is run once more in a runspace of this process, where Write-Progress records are collected. Output and exit
-# code are ignored there; the child-process run checks those. The tool writes stderr straight to the console,
-# so in-process it would land in this report: a Progress case must have no skipped items.
-# -> @{ Records; Ms } (Ms: the whole run, start-up included).
-function Get-ToolProgress([string[]]$Arguments) {
+# A PowerShell single-quoted string literal.
+function ConvertTo-PowerShellLiteral([string]$Value) { return "'" + ($Value -replace "'", "''") + "'" }
+
+# Runs the tool in a runspace of this process, as typed in a PowerShell session: the arguments are quoted,
+# then $SessionText is appended as is, for PowerShell's own parser to split (see ADR-0002 for how a session
+# and -File differ). Also the only place Write-Progress records can be read (the console host draws them,
+# never on a redirected stream). The tool writes stderr straight to the console, so in-process it would land
+# in this report: an in-process run must print no skipped items or errors; Stderr is always empty here.
+# -> Stdout, Stderr, ExitCode (as Invoke-Tool), Progress, Ms (the whole run, start-up included).
+function Invoke-ToolInProcess([string[]]$Arguments, [string]$SessionText = '') {
+    $line = '& ' + ((@($Tool) + $Arguments | ForEach-Object { ConvertTo-PowerShellLiteral $_ }) -join ' ') + ' ' + $SessionText
     $ps = [powershell]::Create()
     try {
-        [void]$ps.AddCommand($Tool)
-        foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
+        [void]$ps.AddScript($line)
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        [void]$ps.Invoke()
-        return @{ Records = @($ps.Streams.Progress); Ms = $clock.ElapsedMilliseconds }
+        $out = $ps.Invoke()
+        # $null if the tool ever ended without 'exit': shows as an empty actual exit code.
+        $exitCode = $ps.Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+        New-Object psobject -Property @{
+            Stdout   = @($out | ForEach-Object { [string]$_ })
+            Stderr   = @()
+            ExitCode = $exitCode
+            Progress = @($ps.Streams.Progress)
+            Ms       = $clock.ElapsedMilliseconds
+        }
     }
     finally { $ps.Dispose() }
 }
@@ -236,7 +248,9 @@ function Invoke-Case($Case, [string]$Base) {
     if ($Case.ContainsKey('Include')) { $toolArgs += '-Include'; $toolArgs += ($Case.Include -join ',') }
     if ($Case.ContainsKey('Args')) { $toolArgs += $Case.Args }
 
-    $r = Invoke-Tool $toolArgs
+    $inSession = $Case.ContainsKey('Session')
+    if ($inSession) { $r = Invoke-ToolInProcess $toolArgs $Case.Session }
+    else { $r = Invoke-Tool $toolArgs }
     $why = @()
     $notes = @()
 
@@ -299,8 +313,10 @@ function Invoke-Case($Case, [string]$Base) {
     # record clears the bar. The note gives the count and run time, to tune the fixture by.
     if ($Case.ContainsKey('Progress')) {
         $p = $Case.Progress
-        $run = Get-ToolProgress $toolArgs
-        $records = $run.Records
+        # A child-process case runs once more in-process, where progress can be read.
+        $run = $r
+        if (-not $inSession) { $run = Invoke-ToolInProcess $toolArgs }
+        $records = $run.Progress
         $updates = @($records | Where-Object { $_.RecordType -ne 'Completed' })
         $notes += "progress: $($updates.Count) update(s), in-process run $($run.Ms) ms"
         $min = 0

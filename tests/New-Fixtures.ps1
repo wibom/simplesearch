@@ -113,6 +113,11 @@ Write-Fixture 'nested/a/mid.txt' "a needle in the middle`n"
 Write-Fixture 'nested/a/b/c/deep.txt' "deep down`nthere is a needle`n"
 Write-Fixture 'nested/a/b/none.txt' "no match here`n"
 
+# param-terms: search terms that are parameter names, or the end-of-parameters marker --
+Write-Fixture 'param-terms/path.txt' "use -Path to name the search root`n"
+Write-Fixture 'param-terms/include.txt' "use -Include to filter`n"
+Write-Fixture 'param-terms/dashes.txt' "a -- b`n"
+
 # repeat: the term on many lines of one file
 Write-Fixture 'repeat/many.txt' (("needle`n" * 50) + "needle needle needle`n")
 
