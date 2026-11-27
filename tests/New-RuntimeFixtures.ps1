@@ -6,7 +6,8 @@
     All platforms: symbolic links to directories (on Windows only with the privilege to create them).
     Unix only: a dangling file link (an unreadable file).
     Windows only: junctions, hidden/system attributes, access-denied file and directory, a path over 260 characters.
-    Prints one plain line per thing it could not create (the runner shows them as notes) and carries on.
+    Prints one plain line per thing it could not create (the runner shows them as notes) and carries on; once
+    the long file is in place on Windows, also one 'long path probe:' line (LongPathsEnabled, plain and \\?\ reads of the long file).
     -Remove restores ACLs, removes links and shortens the long path, so that a plain recursive delete of
     -Root works afterwards (Windows PowerShell 5.1's Remove-Item -Recurse follows junctions).
     Must stay Windows PowerShell 5.1-compatible.
@@ -103,6 +104,27 @@ function Remove-Denied {
     }
 }
 
+# One line for the report: the machine's LongPathsEnabled setting and whether this PowerShell reads the long
+# file plainly and through a \\?\ prefix (open question 4 of the research note).
+function Get-LongPathProbe([string]$File) {
+    $enabled = 'unset'
+    try {
+        $fs = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction Stop
+        $enabled = $fs.LongPathsEnabled
+    }
+    catch { }
+    $reads = foreach ($p in @($File, ('\\?\' + $File))) {
+        try { [void][IO.File]::ReadAllText($p); 'ok' }
+        catch {
+            # PowerShell wraps .NET method exceptions in MethodInvocationException.
+            $e = $_.Exception
+            if ($e.InnerException) { $e = $e.InnerException }
+            'failed [{0}]' -f $e.GetType().Name
+        }
+    }
+    return 'long path probe: LongPathsEnabled={0}; {1}-char path: plain read {2}, \\?\ read {3}' -f $enabled, $File.Length, $reads[0], $reads[1]
+}
+
 # longpath/deep/<pad>/<name>.txt with a full path of about 300 characters. Each step stays creatable on
 # Windows PowerShell 5.1 (directory < 248), and robocopy, which handles long paths itself, puts the file in place.
 function New-LongPath {
@@ -115,11 +137,13 @@ function New-LongPath {
         $dir = Join-Path $parent ('p' * $padLength)
         $nameLength = [Math]::Min(200, [Math]::Max(1, 300 - $dir.Length - 1 - 4))
         [void][IO.Directory]::CreateDirectory($stage)
-        [IO.File]::WriteAllText((Join-Path $stage (('f' * $nameLength) + '.txt')), "needle`n")
+        $name = ('f' * $nameLength) + '.txt'
+        [IO.File]::WriteAllText((Join-Path $stage $name), "needle`n")
         $ErrorActionPreference = 'Continue'  # see Invoke-Icacls
         $out = & robocopy.exe $stage $dir /E /NFL /NDL /NJH /NJS /NP 2>&1
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ge 8) { throw "robocopy exit $LASTEXITCODE`: $out" }
+        Write-Output (Get-LongPathProbe (Join-Path $dir $name))
     }
     catch { Write-Output "long path not created: $($_.Exception.Message)" }
     finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }

@@ -64,7 +64,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$ToolVersion = '0.1.0'
+$ToolVersion = '1.0.0'
 
 # ZipArchive (.NET Framework 4.5+); Windows PowerShell 5.1 does not load it by itself.
 Add-Type -AssemblyName System.IO.Compression
