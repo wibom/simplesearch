@@ -3,7 +3,7 @@
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
 | #8 Windows check | user | 2026-11-27 | Run `dist/simplesearch-selftest.ps1` on Windows 5.1 (expect 81 cases; tool SHA-256 528631FC…), paste output back | #8 |
-| v1 implementation | agent | 2026-11-27 | Next open ticket after #8 (check Gitea frontier) in a fresh session | — |
+| v1 implementation | agent | 2026-11-27 | Start #10 (progress, README, known limits; add paragraph-mark limit from #8) in a fresh session | #10 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
