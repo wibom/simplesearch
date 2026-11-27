@@ -5,7 +5,9 @@
     Framework-free (no Pester). Runs the tool as a real command (a child PowerShell process, the same
     edition as this one) and compares only external behaviour: hits on stdout (order-insensitive),
     skipped items on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
-    Fixtures are generated afresh unless -UseExistingFixtures (the self-test bundle ships them prebuilt).
+    Fixtures are generated afresh unless -UseExistingFixtures (the self-test bundle ships them prebuilt);
+    fixtures a zip cannot hold (links, ACLs, attributes, long paths) are added at run time by
+    New-RuntimeFixtures.ps1 and undone at the end. Cases marked OnlyOn another platform are not run (NOT RUN line).
     The report starts with a header identifying the tool and environment (see ADR-0001).
     Exit code: 0 when every case passes, 1 otherwise.
 #>
@@ -18,6 +20,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+$onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
+# A tool that loops (e.g. through a junction) must fail its case, not hang the run.
+$toolTimeoutMs = 120000
 
 # Quote one argument for a Windows-style command line (MSVCRT rules; .NET on Linux parses the same way).
 function ConvertTo-CommandLineArgument([string]$Value) {
@@ -58,24 +64,28 @@ function Invoke-Tool([string[]]$Arguments) {
     $p = [Diagnostics.Process]::Start($psi)
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
-    $p.WaitForExit()
+    $exitCode = 'timeout'
+    if ($p.WaitForExit($toolTimeoutMs)) { $exitCode = $p.ExitCode }
+    else { try { $p.Kill() } catch { }; [void]$p.WaitForExit(5000) }
     New-Object psobject -Property @{
         Stdout   = @($out.Result -split '\r?\n' | Where-Object { $_ -ne '' })
         Stderr   = @($err.Result -split '\r?\n' | Where-Object { $_ -ne '' })
-        ExitCode = $p.ExitCode
+        ExitCode = $exitCode
     }
 }
 
-# Case paths are written with '/'; turn them into full paths under the fixture root.
-function Resolve-FixturePath([string]$Relative) {
-    $full = $FixtureRoot
+# Case paths are written with '/'; turn them into full paths under the fixture root (or -Base).
+function Resolve-FixturePath([string]$Relative, [string]$Base = $FixtureRoot) {
+    $full = $Base
     foreach ($part in ($Relative -split '/')) { if ($part) { $full = Join-Path $full $part } }
     return $full
 }
 
+# At most 5 items, so a runaway result (e.g. a followed loop) stays readable in the report.
 function Format-Items([string[]]$Items) {
     if (-not $Items -or $Items.Count -eq 0) { return '(none)' }
-    return ($Items -join ' | ')
+    if ($Items.Count -le 5) { return ($Items -join ' | ') }
+    return (($Items[0..4] -join ' | ') + (' | ... ({0} in all)' -f $Items.Count))
 }
 
 # Sorted, duplicate-preserving comparison: a hit listed twice must fail.
@@ -144,57 +154,121 @@ Write-ReportHeader
 
 if (-not $UseExistingFixtures) { & (Join-Path $PSScriptRoot 'New-Fixtures.ps1') -Root $FixtureRoot }
 
-$script:passed = 0
-$script:failed = 0
+$runtimeFixtures = Join-Path $PSScriptRoot 'New-RuntimeFixtures.ps1'
 
-# One PASS/FAIL line per case; on failure, one indented line per problem (expected vs actual).
-function Write-Result([string]$Name, [string[]]$Problems) {
-    if (-not $Problems -or $Problems.Count -eq 0) { $script:passed++; Write-Output "PASS  $Name"; return }
-    $script:failed++
-    Write-Output "FAIL  $Name"
-    $Problems | ForEach-Object { Write-Output "        $_" }
+# The fixture root as seen through the local administrative share (\\localhost\C$\...), or $null when unreachable.
+function Get-UncFixtureRoot {
+    if (-not $onWindows -or $FixtureRoot -notmatch '^([A-Za-z]):\\(.*)$') { return $null }
+    $unc = '\\localhost\{0}$\{1}' -f $Matches[1], $Matches[2]
+    try { if (Test-Path -LiteralPath $unc -PathType Container) { return $unc } } catch { }
+    return $null
 }
 
-Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ToolSyntax)
+$script:passed = 0
+$script:failed = 0
+$script:notRun = 0
 
-foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
+# One PASS/FAIL line per case; on failure, one indented line per problem (expected vs actual); then any notes.
+function Write-Result([string]$Name, [string[]]$Problems, [string[]]$Notes) {
+    if (-not $Problems -or $Problems.Count -eq 0) { $script:passed++; Write-Output "PASS  $Name" }
+    else {
+        $script:failed++
+        Write-Output "FAIL  $Name"
+        $Problems | ForEach-Object { Write-Output "        $_" }
+    }
+    $Notes | Where-Object { $_ } | ForEach-Object { Write-Output "        note: $_" }
+}
+
+# A case that cannot run here (other platform, no UNC access); "skipped" is reserved for skipped items.
+function Write-NotRun([string]$Name, [string]$Why) {
+    $script:notRun++
+    Write-Output "NOT RUN  $Name ($Why)"
+}
+
+# Runs one case -> @{ Problems; Notes }.
+function Invoke-Case($Case, [string]$Base) {
     $toolArgs = @()
-    if ($case.ContainsKey('Root')) { $toolArgs += Resolve-FixturePath $case.Root }
-    if ($case.ContainsKey('Term')) { $toolArgs += $case.Term }
-    if ($case.ContainsKey('Include')) { $toolArgs += '-Include'; $toolArgs += ($case.Include -join ',') }
-    if ($case.ContainsKey('Args')) { $toolArgs += $case.Args }
+    if ($Case.ContainsKey('Root')) { $toolArgs += Resolve-FixturePath $Case.Root $Base }
+    if ($Case.ContainsKey('Term')) { $toolArgs += $Case.Term }
+    if ($Case.ContainsKey('Include')) { $toolArgs += '-Include'; $toolArgs += ($Case.Include -join ',') }
+    if ($Case.ContainsKey('Args')) { $toolArgs += $Case.Args }
 
     $r = Invoke-Tool $toolArgs
     $why = @()
+    $notes = @()
 
-    if ($r.ExitCode -ne $case.Exit) { $why += "exit: expected $($case.Exit), actual $($r.ExitCode)" }
+    if ($r.ExitCode -ne $Case.Exit) { $why += "exit: expected $($Case.Exit), actual $($r.ExitCode)" }
 
-    if ($case.ContainsKey('StdoutMatch')) {
-        if (($r.Stdout -join "`n") -notmatch $case.StdoutMatch) {
-            $why += "stdout: expected /$($case.StdoutMatch)/, actual $(Format-Items $r.Stdout)"
+    # Skipped items: 'skipped <file|directory> (<reason>): <full path>'
+    $skippedItems = @($r.Stderr | ForEach-Object {
+            if ($_ -match '^skipped (file|directory) \(([^)]*)\): (.*)$') {
+                New-Object psobject -Property @{ Kind = $Matches[1]; Reason = $Matches[2]; Path = $Matches[3] }
+            }
+        })
+    $hits = @($r.Stdout)
+
+    # Behaviour that depends on the machine (e.g. long paths on 5.1): exactly one item under the given
+    # directory, as a hit or as a skipped item; the note records which.
+    if ($Case.ContainsKey('HitOrSkippedUnder')) {
+        $prefix = (Resolve-FixturePath $Case.HitOrSkippedUnder $Base) + [IO.Path]::DirectorySeparatorChar
+        $underHits = @($hits | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+        $underSkipped = @($skippedItems | Where-Object { $_.Path.StartsWith($prefix, [StringComparison]::Ordinal) })
+        $hits = @($hits | Where-Object { -not $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+        $skippedItems = @($skippedItems | Where-Object { -not $_.Path.StartsWith($prefix, [StringComparison]::Ordinal) })
+        if ($underHits.Count + $underSkipped.Count -ne 1) {
+            $why += "under $($Case.HitOrSkippedUnder): expected one hit or skipped item, actual hits $(Format-Items $underHits), skipped $(Format-Items @($underSkipped | ForEach-Object { $_.Path }))"
+        }
+        elseif ($underHits.Count -eq 1) { $notes += "read as a hit: $($underHits[0])" }
+        else { $notes += "skipped $($underSkipped[0].Kind) ($($underSkipped[0].Reason)): $($underSkipped[0].Path)" }
+    }
+
+    if ($Case.ContainsKey('StdoutMatch')) {
+        if (($hits -join "`n") -notmatch $Case.StdoutMatch) {
+            $why += "stdout: expected /$($Case.StdoutMatch)/, actual $(Format-Items $hits)"
         }
     }
     else {
-        $expectedHits = @($case.Hits | ForEach-Object { Resolve-FixturePath $_ })
-        if (-not (Test-SameItems $expectedHits $r.Stdout)) {
-            $why += "hits: expected $(Format-Items $expectedHits), actual $(Format-Items $r.Stdout)"
+        $expectedHits = @($Case.Hits | ForEach-Object { Resolve-FixturePath $_ $Base })
+        if (-not (Test-SameItems $expectedHits $hits)) {
+            $why += "hits: expected $(Format-Items $expectedHits), actual $(Format-Items $hits)"
         }
     }
 
-    # Skipped items: 'skipped <file|directory> (<reason>): <full path>'
-    $actualSkipped = @($r.Stderr | ForEach-Object { if ($_ -match '^skipped (file|directory) \([^)]*\): (.*)$') { $Matches[2] } })
-    $expectedSkipped = @($case.Skipped | ForEach-Object { Resolve-FixturePath $_ })
+    $actualSkipped = @($skippedItems | ForEach-Object { $_.Path })
+    $expectedSkipped = @($Case.Skipped | ForEach-Object { Resolve-FixturePath $_ $Base })
     if (-not (Test-SameItems $expectedSkipped $actualSkipped)) {
         $why += "skipped: expected $(Format-Items $expectedSkipped), actual $(Format-Items $actualSkipped)"
     }
 
-    if ($case.ContainsKey('StderrMatch') -and (($r.Stderr -join "`n") -notmatch $case.StderrMatch)) {
-        $why += "stderr: expected /$($case.StderrMatch)/, actual $(Format-Items $r.Stderr)"
+    if ($Case.ContainsKey('StderrMatch') -and (($r.Stderr -join "`n") -notmatch $Case.StderrMatch)) {
+        $why += "stderr: expected /$($Case.StderrMatch)/, actual $(Format-Items $r.Stderr)"
     }
-
-    Write-Result $case.Name $why
+    return @{ Problems = $why; Notes = $notes }
 }
 
-Write-Output ("{0} passed, {1} failed" -f $script:passed, $script:failed)
+try {
+    # Inside the try: whatever setup managed to create is undone in the finally, even if it then failed.
+    & $runtimeFixtures -Root $FixtureRoot | ForEach-Object { Write-Output "note: $_" }
+    Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ToolSyntax)
+
+    $uncRoot = Get-UncFixtureRoot
+    foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
+        if ($case.OnlyOn -eq 'Windows' -and -not $onWindows) { Write-NotRun $case.Name 'Windows-only'; continue }
+        if ($case.OnlyOn -eq 'Unix' -and $onWindows) { Write-NotRun $case.Name 'Unix-only'; continue }
+        $base = $FixtureRoot
+        if ($case.Unc) {
+            if (-not $uncRoot) { Write-NotRun $case.Name 'UNC root \\localhost\<drive>$ not available'; continue }
+            $base = $uncRoot
+        }
+        $result = Invoke-Case $case $base
+        Write-Result $case.Name $result.Problems $result.Notes
+    }
+}
+finally {
+    try { & $runtimeFixtures -Root $FixtureRoot -Remove | ForEach-Object { Write-Output "warning: run-time fixture not undone: $_" } }
+    catch { Write-Output "warning: run-time fixtures not undone: $($_.Exception.Message)" }
+}
+
+Write-Output ("{0} passed, {1} failed, {2} not run" -f $script:passed, $script:failed, $script:notRun)
 if ($script:failed -gt 0) { exit 1 }
 exit 0

@@ -10,7 +10,11 @@ param([Parameter(Mandatory = $true)][string]$Root)
 
 $ErrorActionPreference = 'Stop'
 
-if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
+if (Test-Path -LiteralPath $Root) {
+    # Undo leftover run-time fixtures first: 5.1's Remove-Item -Recurse follows junctions.
+    & (Join-Path $PSScriptRoot 'New-RuntimeFixtures.ps1') -Root $Root -Remove | ForEach-Object { Write-Warning "run-time fixture not undone: $_" }
+    Remove-Item -LiteralPath $Root -Recurse -Force
+}
 [void][IO.Directory]::CreateDirectory($Root)
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -45,3 +49,42 @@ Write-Fixture 'literal/wildcard-bait.txt' "a1`n"
 
 # unicode-name: a hit whose file name has non-ASCII letters (output encoding round trip)
 Write-Fixture ('unicode-name/r' + [char]0xE4 + 'ksm' + [char]0xF6 + 'rg' + [char]0xE5 + 's.txt') "needle`n"
+
+# owner: Word's ~$ owner/lock file (holds the term, but must be ignored silently) beside a real hit
+Write-Fixture 'owner/report.txt' "needle`n"
+Write-Fixture 'owner/~$report.docx' "needle`n"
+
+# links, junctions: run-time directory links (New-RuntimeFixtures.ps1) add <root>/sub/loop -> <root> (a loop)
+# and <root>/outside -> links-target; neither may be followed. Symbolic links in links, junctions in junctions.
+Write-Fixture 'links/real.txt' "needle`n"
+Write-Fixture 'links/sub/plain.txt' "nothing here`n"
+Write-Fixture 'junctions/real.txt' "needle`n"
+Write-Fixture 'junctions/sub/plain.txt' "nothing here`n"
+Write-Fixture 'links-target/outside.txt' "needle`n"
+
+# dangling: on Unix a run-time link dangling/broken.txt points nowhere (an unreadable file); ok.txt is a hit
+Write-Fixture 'dangling/ok.txt' "needle`n"
+
+# hidden: dot names are hidden on Unix (Windows hidden/system attributes are set at run time on attrs/)
+Write-Fixture 'hidden/.dotfile.txt' "needle`n"
+Write-Fixture 'hidden/.dotdir/inner.txt' "needle`n"
+
+# include: -Include patterns against file names (case-insensitive), at any depth
+Write-Fixture 'include/a.sps' "needle`n"
+Write-Fixture 'include/b.txt' "needle`n"
+Write-Fixture 'include/c.log' "needle`n"
+Write-Fixture 'include/b.txt.bak' "needle`n"
+Write-Fixture 'include/sub/d.SPS' "needle`n"
+
+# Windows-only roots; New-RuntimeFixtures.ps1 adds what a zip cannot carry.
+# attrs: hidden / system / both on files, hidden on a directory
+Write-Fixture 'attrs/hidden.txt' "needle`n"
+Write-Fixture 'attrs/system.txt' "needle`n"
+Write-Fixture 'attrs/both.txt' "needle`n"
+Write-Fixture 'attrs/hiddendir/inner.txt' "needle`n"
+# denied: secret.txt (file) and locked (directory) are made unreadable for the current user
+Write-Fixture 'denied/open.txt' "needle`n"
+Write-Fixture 'denied/secret.txt' "needle`n"
+Write-Fixture 'denied/locked/inner.txt' "needle`n"
+# longpath: a file with a ~300-character path goes under longpath/deep; after.txt shows the search goes on
+Write-Fixture 'longpath/after.txt' "needle`n"

@@ -28,6 +28,7 @@ try {
     Copy-Item -LiteralPath $tool -Destination $stage
     Copy-Item -LiteralPath (Join-Path $tests 'Invoke-SelfTest.ps1') -Destination $stageTests
     Copy-Item -LiteralPath (Join-Path $tests 'Cases.psd1') -Destination $stageTests
+    Copy-Item -LiteralPath (Join-Path $tests 'New-RuntimeFixtures.ps1') -Destination $stageTests
     & (Join-Path $tests 'New-Fixtures.ps1') -Root (Join-Path $stage 'fixtures')
 
     $zip = Join-Path $work 'payload.zip'

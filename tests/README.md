@@ -24,8 +24,12 @@ The bundle is ASCII: the tool, runner, cases and prebuilt fixtures sit in one ba
 
 The report header gives the tool version, the SHA-256 of the tool that actually ran (compare with the build output), PowerShell, OS build, culture, code pages, language mode and execution policy. To check the bundle itself in Docker: `pwsh -NoProfile -File dist/simplesearch-selftest.ps1` in the container above.
 
+## Run-time fixtures and platform-only cases
+
+A zip cannot carry links, ACLs, file attributes or paths over 260 characters, so `New-RuntimeFixtures.ps1` adds them on the machine under test after the regular fixtures, and undoes them at the end (5.1's `Remove-Item -Recurse` follows junctions). Anything it cannot create is printed as a `note:` line at the top of the report. Cases marked `OnlyOn = 'Windows'` (junctions, attributes, access denied, long path, UNC root via `\\localhost\<drive>$`) or `OnlyOn = 'Unix'` print `NOT RUN` with the reason elsewhere; the summary counts them. `links-target` is not a search root of its own: it is the target the link fixtures point out of their root to. A case's tool run is killed after 120 s (a followed loop fails instead of hanging).
+
 ## Adding a case
 
-Add a fixture in `New-Fixtures.ps1` (its own top-level directory = its own search root) and a row in `Cases.psd1`. Expected hits and skipped items are `/`-separated paths relative to the fixture root; hits are compared order-insensitively, duplicates fail. Keep `Cases.psd1` saved as UTF-8 with BOM (5.1 reads BOM-less files as ANSI); keep the `.ps1` scripts ASCII (`[char]0xE4` for non-ASCII).
+Add a fixture in `New-Fixtures.ps1` (its own top-level directory = its own search root) and a row in `Cases.psd1` (its header lists the keys). Expected hits and skipped items are `/`-separated paths relative to the fixture root; hits are compared order-insensitively, duplicates fail. Keep `Cases.psd1` saved as UTF-8 with BOM (5.1 reads BOM-less files as ANSI); keep the `.ps1` scripts ASCII (`[char]0xE4` for non-ASCII).
 
 Test scripts must stay Windows PowerShell 5.1-compatible: they also run on Windows via the self-test bundle.

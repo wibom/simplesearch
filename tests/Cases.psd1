@@ -1,7 +1,10 @@
 ﻿# Saved as UTF-8 WITH BOM: Windows PowerShell 5.1 reads a BOM-less file as ANSI and would garble non-ASCII names.
 # Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
 # Keys: Name, Root, Term, Include, Args (extra raw arguments), Hits, Skipped, Exit,
-#       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex).
+#       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex),
+#       OnlyOn ('Windows' or 'Unix'; skipped with a notice elsewhere), Unc ($true: root and paths via \\localhost\<drive>$),
+#       HitOrSkippedUnder (directory: exactly one hit or skipped item under it, either way; the report notes which).
+# Fixtures a zip cannot hold (links, ACLs, attributes, long paths) come from New-RuntimeFixtures.ps1.
 @{
     Cases = @(
         @{ Name = 'hit: file containing the term is listed'
@@ -21,6 +24,40 @@
             Root = 'literal'; Term = '[ab]?'; Hits = @('literal/wildcard.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'unicode name: a hit with Swedish letters in its file name is printed intact'
             Root = 'unicode-name'; Term = 'needle'; Hits = @('unicode-name/räksmörgås.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'owner: ~$ owner files are neither searched nor reported'
+            Root = 'owner'; Term = 'needle'; Hits = @('owner/report.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'links: symbolic links to directories are not followed, and are reported as skipped items'
+            Root = 'links'; Term = 'needle'; Hits = @('links/real.txt'); Skipped = @('links/sub/loop', 'links/outside'); Exit = 0; StderrMatch = 'not followed' }
+        @{ Name = 'skipped: an unreadable file is a skipped item on stderr and the search continues'
+            OnlyOn = 'Unix'; Root = 'dangling'; Term = 'needle'; Hits = @('dangling/ok.txt'); Skipped = @('dangling/broken.txt'); Exit = 0 }
+        @{ Name = 'hidden: dot-named (hidden) files and directories are searched'
+            Root = 'hidden'; Term = 'needle'; Hits = @('hidden/.dotfile.txt', 'hidden/.dotdir/inner.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'include: only files whose names match a pattern are searched, at any depth, case ignored'
+            Root = 'include'; Term = 'needle'; Include = @('*.sps', '*.txt')
+            Hits = @('include/a.sps', 'include/b.txt', 'include/sub/d.SPS'); Skipped = @(); Exit = 0 }
+        @{ Name = 'include: a pattern matches the whole file name, not part of it'
+            Root = 'include'; Term = 'needle'; Include = @('txt'); Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'include: spaces around patterns are ignored'
+            Root = 'include'; Term = 'needle'; Include = @(' c.log ', ' b.txt'); Hits = @('include/c.log', 'include/b.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'error: -Include without a pattern exits 2'
+            Root = 'include'; Term = 'needle'; Include = @(' ', ''); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Include' }
+        @{ Name = 'error: an invalid -Include pattern exits 2'
+            Root = 'include'; Term = 'needle'; Include = @('[a'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Include' }
+        @{ Name = 'junctions: junctions are not followed, and are reported as skipped items'
+            OnlyOn = 'Windows'; Root = 'junctions'; Term = 'needle'; Hits = @('junctions/real.txt'); Skipped = @('junctions/sub/loop', 'junctions/outside'); Exit = 0; StderrMatch = 'not followed' }
+        @{ Name = 'attributes: hidden and system files and hidden directories are searched'
+            OnlyOn = 'Windows'; Root = 'attrs'; Term = 'needle'
+            Hits = @('attrs/hidden.txt', 'attrs/system.txt', 'attrs/both.txt', 'attrs/hiddendir/inner.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'denied: an access-denied file and directory are skipped items; the search continues'
+            OnlyOn = 'Windows'; Root = 'denied'; Term = 'needle'
+            Hits = @('denied/open.txt'); Skipped = @('denied/secret.txt', 'denied/locked'); Exit = 0; StderrMatch = 'access denied' }
+        @{ Name = 'denied + include: non-matching files are not reported, an unlistable directory still is'
+            OnlyOn = 'Windows'; Root = 'denied'; Term = 'needle'; Include = @('*.log'); Hits = @(); Skipped = @('denied/locked'); Exit = 1 }
+        @{ Name = 'long path: a path over 260 characters is a hit or a skipped item; the search continues'
+            OnlyOn = 'Windows'; Root = 'longpath'; Term = 'needle'; HitOrSkippedUnder = 'longpath/deep'
+            Hits = @('longpath/after.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'unc: a UNC search root works and hits are printed as UNC paths'
+            OnlyOn = 'Windows'; Unc = $true; Root = 'basic'; Term = 'quick brown'; Hits = @('basic/hit.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'error: missing search root exits 2 with a message'
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'
@@ -31,6 +68,14 @@
             Root = 'basic'; Term = 'quick'; Args = @('extra'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'extra' }
         @{ Name = 'error: -Version combined with a search exits 2'
             Root = 'basic'; Term = 'quick'; Args = @('-Version'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Version' }
+        @{ Name = 'error: -Include with no value exits 2'
+            Root = 'basic'; Term = 'quick'; Args = @('-Include'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Include' }
+        @{ Name = 'error: -Path with no value exits 2'
+            Args = @('-Path'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Path' }
+        @{ Name = 'error: a parameter given twice exits 2'
+            Args = @('-Term', 'quick', 'somewhere', '-term', 'brown'); Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'Term' }
+        @{ Name = 'named: -Term by name, parameter names in any letter case, -Name:value form'
+            Root = 'include'; Args = @('-term', 'needle', '-INCLUDE:*.log'); Hits = @('include/c.log'); Skipped = @(); Exit = 0 }
         @{ Name = 'version: -Version prints the tool version'
             Args = @('-Version'); Skipped = @(); Exit = 0; StdoutMatch = '^simplesearch \d+\.\d+\.\d+$' }
     )
