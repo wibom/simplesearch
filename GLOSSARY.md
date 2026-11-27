@@ -25,7 +25,7 @@ Any file that is not a Word document and does not look binary.
 _Avoid_: Plain file, ASCII file
 
 **Word document**:
-A `.docx` or `.docm` file. Its text is body, headers, footers, footnotes, endnotes, comments, text boxes and document properties, including text removed under tracked changes; field codes are not text.
+A `.docx` or `.docm` file. Its text is body, headers, footers, footnotes, endnotes, comments, text boxes and the title, subject, author and keywords properties, including text removed under tracked changes; field codes and other properties are not text.
 _Avoid_: Doc, Word file
 
 **Skipped item**:

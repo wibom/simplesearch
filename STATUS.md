@@ -2,12 +2,14 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 implementation | agent | 2026-11-27 | Start #7 (Word: all text parts; new text must go through the same Normalize + OrdinalIgnoreCase match) in a fresh session | #7 |
+| v1 implementation | agent | 2026-11-27 | Start #8 (tracked deletions: second "original" string per paragraph) in a fresh session | #8 |
+| 5.1 check of #7 | user | 2026-11-27 | Run fresh `dist/simplesearch-selftest.ps1` on Windows 5.1 (expect 63 pass incl. 6 Windows cases), paste report | #7 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: #7 closed: headers, footers, footnotes, endnotes, comments, core props (title/subject/author/keywords; not app.xml), text box / field code / Strict cases; Docker 63 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 57/57 PASS (Server 2019, sv-SE): #4 long path ('path too long'), #6 Word reader, #5 encodings/binary/NFC all confirmed
 - 2026-11-27: #5 closed: head classifier (BOM, NUL in 8 KB = binary), strict UTF-8 → 1252 retry, NFC on term/lines/paragraphs; Docker 52 pass / 6 not run
 - 2026-11-27: #6 closed: Word body text (content-type part pick, paragraph stack, .doc/OLE/invalid skipped); Docker 43 pass / 6 not run

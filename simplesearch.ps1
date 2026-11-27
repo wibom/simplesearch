@@ -5,8 +5,10 @@
     Searches the search root recursively and prints the full path of every hit (a file containing
     the search term within one line), one per line, on stdout. Letter case is ignored and the search
     term is taken literally. Word documents (.docx, .docm) are searched by their text, one paragraph being
-    one line; legacy .doc files and encrypted or damaged Word documents are skipped items. Hidden and system
-    files are searched; Word's ~$ owner files are ignored.
+    one line: body, headers, footers, footnotes, endnotes, comments and text boxes, plus the title, subject,
+    author and keywords properties (one line each); field codes are not text. Legacy .doc files and
+    encrypted or damaged Word documents are skipped items. Hidden and system files are searched; Word's
+    ~$ owner files are ignored.
     Every other file is a text file, searched line by line, unless it looks binary: a NUL byte in its first
     8 KB and no byte order mark (BOM). Binary files are skipped items, also when -Include names them.
     Text files are read as UTF-8, UTF-16 or UTF-32 when they start with a BOM; without one, as UTF-8 if they
@@ -173,10 +175,26 @@ function Test-TextFileContainsTerm([string]$FilePath, [string]$SearchTerm) {
 # Word reader. Elements are matched by namespace + local name (DrawingML and Office Math have their own 't').
 $WordNamespaces = @('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main')
 $ContentTypesNamespace = 'http://schemas.openxmlformats.org/package/2006/content-types'
-# Text-bearing parts, by content type (part names are only a convention).
-$WordTextContentTypes = @(
+# Text-bearing parts, by content type (part names are only a convention; Strict documents use the same types).
+$WordMainContentTypes = @(
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
     'application/vnd.ms-word.document.macroEnabled.main+xml'
+)
+$WordTextContentTypes = $WordMainContentTypes + @(
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml'
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml'
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml'
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml'
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml'
+)
+# Core properties: title, subject, author and keywords are searched, one line each. Not the others (e.g.
+# lastModifiedBy), nor app.xml (its Template 'Normal.dotm' would make 'normal' hit every document).
+$CorePropertiesContentType = 'application/vnd.openxmlformats-package.core-properties+xml'
+$CorePropertyElements = @(
+    'http://purl.org/dc/elements/1.1/|title'
+    'http://purl.org/dc/elements/1.1/|subject'
+    'http://purl.org/dc/elements/1.1/|creator'
+    'http://schemas.openxmlformats.org/package/2006/metadata/core-properties|keywords'
 )
 # A password-protected .docx is an OLE compound file holding the encrypted package, not a zip.
 $OleSignature = 'D0-CF-11-E0-A1-B1-1A-E1'
@@ -190,7 +208,8 @@ function New-XmlReader([System.IO.Stream]$Stream) {
     [System.Xml.XmlReader]::Create($Stream, $settings)
 }
 
-# The parts of a Word package whose text is searched, in package order. Part names are matched case-insensitively (OPC).
+# The parts of a Word package whose text is searched, in package order, as @{ Entry; IsCoreProperties }.
+# Throws when there is no main document part. Part names are matched case-insensitively (OPC).
 function Get-WordTextPart($Zip) {
     $defaults = New-Object System.Collections.Hashtable ([StringComparer]::OrdinalIgnoreCase)
     $overrides = New-Object System.Collections.Hashtable ([StringComparer]::OrdinalIgnoreCase)
@@ -207,13 +226,48 @@ function Get-WordTextPart($Zip) {
         }
     }
     finally { $reader.Dispose(); $stream.Dispose() }
+    $parts = New-Object System.Collections.Generic.List[object]
+    $hasMain = $false
     foreach ($entry in $Zip.Entries) {
         $partName = '/' + $entry.FullName
         $type = $overrides[$partName]
         if (-not $type) { $type = $defaults[[System.IO.Path]::GetExtension($partName).TrimStart('.')] }
-        # Content types are case-insensitive (-contains ignores case).
-        if ($type -and $WordTextContentTypes -contains $type) { $entry }
+        if (-not $type) { continue }
+        # Content types are case-insensitive (-contains and -eq ignore case).
+        if ($WordMainContentTypes -contains $type) { $hasMain = $true }
+        if ($WordTextContentTypes -contains $type) { $parts.Add(@{ Entry = $entry; IsCoreProperties = $false }) }
+        elseif ($type -eq $CorePropertiesContentType) { $parts.Add(@{ Entry = $entry; IsCoreProperties = $true }) }
     }
+    if (-not $hasMain) { throw (New-Object System.IO.InvalidDataException 'no document part') }
+    return , $parts
+}
+
+# True when one of the searched core properties (see $CorePropertyElements) holds the search term. A value is
+# all text inside the element: OPC lets keywords hold language-tagged cp:value children, kept apart by newlines.
+function Test-CorePropertiesContainTerm($Entry, [string]$SearchTerm) {
+    $stream = $Entry.Open()
+    $reader = New-XmlReader $stream
+    try {
+        while ($reader.Read()) {
+            if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.IsEmptyElement) { continue }
+            if (-not ($CorePropertyElements -ccontains ($reader.NamespaceURI + '|' + $reader.LocalName))) { continue }
+            $value = New-Object System.Text.StringBuilder
+            $depth = $reader.Depth
+            while ($reader.Read() -and $reader.Depth -gt $depth) {
+                $type = $reader.NodeType
+                # Each cp:value is a value of its own: a newline keeps neighbours from joining into one word.
+                if ($type -eq [System.Xml.XmlNodeType]::Element) { [void]$value.Append("`n") }
+                elseif ($type -eq [System.Xml.XmlNodeType]::Text -or $type -eq [System.Xml.XmlNodeType]::CDATA -or
+                    $type -eq [System.Xml.XmlNodeType]::Whitespace -or $type -eq [System.Xml.XmlNodeType]::SignificantWhitespace) {
+                    [void]$value.Append($reader.Value)
+                }
+            }
+            # Matching: see the note above Open-SharedFile.
+            if ($value.ToString().Normalize().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+        }
+        return $false
+    }
+    finally { $reader.Dispose(); $stream.Dispose() }
 }
 
 # True when one paragraph of the WordprocessingML part holds the search term. Paragraph buffers sit on a
@@ -265,9 +319,11 @@ function Test-WordDocumentContainsTerm([string]$FilePath, [string]$SearchTerm) {
         try {
             $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read, $true)
             try {
-                $parts = @(Get-WordTextPart $zip)
-                if ($parts.Count -eq 0) { throw (New-Object System.IO.InvalidDataException 'no document part') }
-                foreach ($part in $parts) { if (Test-WordPartContainsTerm $part $SearchTerm) { return $true } }
+                foreach ($part in (Get-WordTextPart $zip)) {
+                    if ($part.IsCoreProperties) { $isHit = Test-CorePropertiesContainTerm $part.Entry $SearchTerm }
+                    else { $isHit = Test-WordPartContainsTerm $part.Entry $SearchTerm }
+                    if ($isHit) { return $true }
+                }
                 return $false
             }
             finally { $zip.Dispose() }

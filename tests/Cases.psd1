@@ -120,6 +120,32 @@
             Root = 'word-bad'; Term = 'needle'; Include = @('corrupt.docx', 'notword.docx', 'malformed.docx', 'dtd.docx'); Hits = @()
             Skipped = @('word-bad/corrupt.docx', 'word-bad/notword.docx', 'word-bad/malformed.docx', 'word-bad/dtd.docx'); Exit = 1
             StderrMatch = '^(?:skipped file \(not a valid Word document\): [^\n]*\n?){4}$' }
+        @{ Name = 'word: a term only in a header, footer, footnote, endnote or comment is a hit'
+            Root = 'word-parts'; Term = 'needle'
+            Hits = @('word-parts/header.docx', 'word-parts/footer.docx', 'word-parts/footnotes.docx', 'word-parts/endnotes.docx', 'word-parts/comments.docx')
+            Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term only in a text box is a hit'
+            Root = 'word-parts'; Term = 'boxed words'; Hits = @('word-parts/textbox.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: text-box text joined with its host paragraph text is not a hit'
+            Root = 'word-parts'; Term = 'start boxed'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: a host paragraph is whole around its text box'
+            Root = 'word-parts'; Term = 'host start and host end'; Hits = @('word-parts/textbox.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a field code (complex or simple field instruction) is not a hit'
+            Root = 'word-parts'; Term = 'HYPERLINK'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: the displayed result of a field is a hit'
+            Root = 'word-parts'; Term = 'link text'; Hits = @('word-parts/field.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a term only in the title, subject, author or keywords property is a hit'
+            Root = 'word-props'; Term = 'needle'
+            Hits = @('word-props/title.docx', 'word-props/subject.docx', 'word-props/author.docx', 'word-props/keywords.docx', 'word-props/keywords-lang.docx')
+            Skipped = @(); Exit = 0 }
+        @{ Name = 'word: language-tagged keyword values joined together are not a hit'
+            Root = 'word-props'; Term = 'hayneedle'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: other document properties (e.g. last modified by) are not searched'
+            Root = 'word-props'; Term = 'Someone Else'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'word: a Strict-namespace document body is searched'
+            Root = 'word-strict'; Term = 'strict body'; Hits = @('word-strict/strict.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'word: a Strict-namespace document header is searched'
+            Root = 'word-strict'; Term = 'strict header'; Hits = @('word-strict/strict.docx'); Skipped = @(); Exit = 0 }
         @{ Name = 'error: missing search root exits 2 with a message'
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'
