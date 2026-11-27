@@ -1,4 +1,4 @@
-# Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
+﻿# Self-test case table. Paths are '/'-separated, relative to the fixture root (see New-Fixtures.ps1).
 # Keys: Name, Root, Term, Include, Args (extra raw arguments), Hits, Skipped, Exit,
 #       StdoutMatch (regex; replaces the Hits check), StderrMatch (regex).
 @{
@@ -18,6 +18,8 @@
             Root = 'literal'; Term = 'a.c*(x)'; Hits = @('literal/regex.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'literal: wildcard metacharacters are not a pattern'
             Root = 'literal'; Term = '[ab]?'; Hits = @('literal/wildcard.txt'); Skipped = @(); Exit = 0 }
+        @{ Name = 'unicode name: a hit with Swedish letters in its file name is printed intact'
+            Root = 'unicode-name'; Term = 'needle'; Hits = @('unicode-name/räksmörgås.txt'); Skipped = @(); Exit = 0 }
         @{ Name = 'error: missing search root exits 2 with a message'
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'

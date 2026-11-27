@@ -1,17 +1,20 @@
 <#
 .SYNOPSIS
-    Self-test runner for simplesearch: runs the case table against a freshly generated fixture search root.
+    Self-test runner for simplesearch: runs the case table against a fixture search root.
 .DESCRIPTION
     Framework-free (no Pester). Runs the tool as a real command (a child PowerShell process, the same
     edition as this one) and compares only external behaviour: hits on stdout (order-insensitive),
     skipped items on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
+    Fixtures are generated afresh unless -UseExistingFixtures (the self-test bundle ships them prebuilt).
+    The report starts with a header identifying the tool and environment (see ADR-0001).
     Exit code: 0 when every case passes, 1 otherwise.
 #>
 [CmdletBinding()]
 param(
     [string]$Tool = (Join-Path (Split-Path -Parent $PSScriptRoot) 'simplesearch.ps1'),
     [string]$Cases = (Join-Path $PSScriptRoot 'Cases.psd1'),
-    [string]$FixtureRoot = (Join-Path ([IO.Path]::GetTempPath()) 'simplesearch-fixtures')
+    [string]$FixtureRoot = (Join-Path ([IO.Path]::GetTempPath()) 'simplesearch-fixtures'),
+    [switch]$UseExistingFixtures
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,16 +37,24 @@ function ConvertTo-CommandLineArgument([string]$Value) {
     return $sb.ToString()
 }
 
+# The PowerShell that runs the tool: powershell.exe on 5.1 (even when this runs in the ISE), else this pwsh.
+function Get-PowerShellExe {
+    if ($PSVersionTable.PSEdition -eq 'Core') { return [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
+    return (Join-Path $PSHOME 'powershell.exe')
+}
+
 function Invoke-Tool([string[]]$Arguments) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $psi.FileName = Get-PowerShellExe
     $all = @('-NoProfile', '-NonInteractive', '-File', $Tool) + $Arguments
     $psi.Arguments = ($all | ForEach-Object { ConvertTo-CommandLineArgument $_ }) -join ' '
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
-    $psi.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+    # The child shares this console, so it writes redirected output in the console encoding
+    # (OEM code page on Windows PowerShell 5.1, UTF-8 on pwsh 7 / Linux).
+    $psi.StandardOutputEncoding = [Console]::OutputEncoding
+    $psi.StandardErrorEncoding = [Console]::OutputEncoding
     $p = [Diagnostics.Process]::Start($psi)
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
@@ -96,10 +107,44 @@ function Test-ToolSyntax {
     return $problems
 }
 
-Write-Output 'simplesearch self-test'
-Write-Output ("PowerShell {0} ({1}) on {2}" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, [Environment]::OSVersion.VersionString)
+function Get-ToolSha256 {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([IO.File]::ReadAllBytes($Tool)) } finally { $sha.Dispose() }
+    return (($bytes | ForEach-Object { $_.ToString('X2') }) -join '')
+}
 
-& (Join-Path $PSScriptRoot 'New-Fixtures.ps1') -Root $FixtureRoot
+function Get-OsBuild {
+    $build = [Environment]::OSVersion.VersionString
+    $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    if (Test-Path -LiteralPath $key) {
+        $cv = Get-ItemProperty -LiteralPath $key
+        $build = '{0} {1} build {2}.{3}' -f $cv.ProductName, $cv.DisplayVersion, $cv.CurrentBuild, $cv.UBR
+    }
+    return $build
+}
+
+# Header: identifies exactly what was tested and where, so a stale paste or unusual environment shows.
+function Write-ReportHeader {
+    $culture = [Globalization.CultureInfo]::CurrentCulture
+    $ps = '{0} {1}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition
+    if ($PSVersionTable.CLRVersion) { $ps += ', CLR {0}' -f $PSVersionTable.CLRVersion }
+    $lines = [ordered]@{
+        'tool'       = (Invoke-Tool @('-Version')).Stdout -join ' '
+        'sha256'     = Get-ToolSha256
+        'powershell' = $ps
+        'os'         = Get-OsBuild
+        'culture'    = '{0} (UI {1})' -f $culture.Name, [Globalization.CultureInfo]::CurrentUICulture.Name
+        'codepages'  = 'ANSI {0}, OEM {1}, console {2}' -f $culture.TextInfo.ANSICodePage, $culture.TextInfo.OEMCodePage, [Console]::OutputEncoding.CodePage
+        'language'   = $ExecutionContext.SessionState.LanguageMode
+        'policy'     = Get-ExecutionPolicy
+    }
+    Write-Output 'simplesearch self-test'
+    foreach ($k in $lines.Keys) { Write-Output ('{0,-11} {1}' -f ($k + ':'), $lines[$k]) }
+}
+
+Write-ReportHeader
+
+if (-not $UseExistingFixtures) { & (Join-Path $PSScriptRoot 'New-Fixtures.ps1') -Root $FixtureRoot }
 
 $script:passed = 0
 $script:failed = 0

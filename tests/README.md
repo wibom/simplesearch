@@ -12,6 +12,18 @@ docker run --rm -v "$PWD:/src:ro" -w /src mcr.microsoft.com/powershell:7.5-azure
 
 The repo is mounted read-only; fixtures are written to the container's temp directory.
 
+## Windows loop (Windows PowerShell 5.1, by hand)
+
+Build the paste-able bundle (writes `dist/simplesearch-selftest.ps1`, prints the tool's SHA-256):
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/powershell:7.5-azurelinux-3.0-arm64 pwsh -NoProfile -File build/Build-SelfTestBundle.ps1
+```
+
+The bundle is ASCII: the tool, runner, cases and prebuilt fixtures sit in one base64 zip behind a short bootstrap. On the Windows server: paste it into Notepad, save as `simplesearch-selftest.ps1`, run `powershell -NoProfile -File .\simplesearch-selftest.ps1`, and paste the whole output back. It extracts to a temp directory and removes it afterwards.
+
+The report header gives the tool version, the SHA-256 of the tool that actually ran (compare with the build output), PowerShell, OS build, culture, code pages, language mode and execution policy. To check the bundle itself in Docker: `pwsh -NoProfile -File dist/simplesearch-selftest.ps1` in the container above.
+
 ## Adding a case
 
 Add a fixture in `New-Fixtures.ps1` (its own top-level directory = its own search root) and a row in `Cases.psd1`. Expected hits and skipped items are `/`-separated paths relative to the fixture root; hits are compared order-insensitively, duplicates fail.

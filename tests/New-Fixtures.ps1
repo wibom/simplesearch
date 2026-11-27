@@ -42,3 +42,6 @@ Write-Fixture 'literal/regex.txt' "say a.c*(x) now`n"
 Write-Fixture 'literal/regex-bait.txt' "abccx`n"
 Write-Fixture 'literal/wildcard.txt' "x[ab]?y`n"
 Write-Fixture 'literal/wildcard-bait.txt' "a1`n"
+
+# unicode-name: a hit whose file name has non-ASCII letters (output encoding round trip)
+Write-Fixture ('unicode-name/r' + [char]0xE4 + 'ksm' + [char]0xF6 + 'rg' + [char]0xE5 + 's.txt') "needle`n"
