@@ -81,13 +81,15 @@ function Invoke-Tool([string[]]$Arguments) {
 # is run once more in a runspace of this process, where Write-Progress records are collected. Output and exit
 # code are ignored there; the child-process run checks those. The tool writes stderr straight to the console,
 # so in-process it would land in this report: a Progress case must have no skipped items.
+# -> @{ Records; Ms } (Ms: the whole run, start-up included).
 function Get-ToolProgress([string[]]$Arguments) {
     $ps = [powershell]::Create()
     try {
         [void]$ps.AddCommand($Tool)
         foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         [void]$ps.Invoke()
-        return @($ps.Streams.Progress)
+        return @{ Records = @($ps.Streams.Progress); Ms = $clock.ElapsedMilliseconds }
     }
     finally { $ps.Dispose() }
 }
@@ -292,19 +294,26 @@ function Invoke-Case($Case, [string]$Base) {
         if ($nonSkippedLines.Count -gt 0) { $why += "stderr: expected skipped items only, actual $(Format-Items $nonSkippedLines)" }
     }
 
-    # Progress = @{ Status = <regex>; FewerThan = <n> }: at least one update whose status matches, fewer
-    # than n updates in all (throttled), and the last one clears the bar.
+    # Progress = @{ MinUpdates = <n>; FewerThan = <n>; Status = <regex> }: the number of updates (Completed
+    # records aside) within [MinUpdates, FewerThan), every status matching; when there were updates, the last
+    # record clears the bar. The note gives the count and run time, to tune the fixture by.
     if ($Case.ContainsKey('Progress')) {
-        $records = @(Get-ToolProgress $toolArgs)
+        $p = $Case.Progress
+        $run = Get-ToolProgress $toolArgs
+        $records = $run.Records
         $updates = @($records | Where-Object { $_.RecordType -ne 'Completed' })
-        $statuses = @($updates | ForEach-Object { $_.StatusDescription })
-        if (@($statuses | Where-Object { $_ -match $Case.Progress.Status }).Count -eq 0) {
-            $why += "progress: expected a status /$($Case.Progress.Status)/, actual $(Format-Items $statuses)"
+        $notes += "progress: $($updates.Count) update(s), in-process run $($run.Ms) ms"
+        $min = 0
+        if ($p.ContainsKey('MinUpdates')) { $min = $p.MinUpdates }
+        if ($updates.Count -lt $min -or $updates.Count -ge $p.FewerThan) {
+            $why += "progress: expected $min to $($p.FewerThan - 1) updates, actual $($updates.Count)"
         }
-        if ($updates.Count -ge $Case.Progress.FewerThan) {
-            $why += "progress: expected fewer than $($Case.Progress.FewerThan) updates, actual $($updates.Count)"
+        if ($p.ContainsKey('Status')) {
+            $statuses = @($updates | ForEach-Object { $_.StatusDescription })
+            $bad = @($statuses | Where-Object { $_ -notmatch $p.Status })
+            if ($bad.Count -gt 0) { $why += "progress: expected statuses /$($p.Status)/, actual $(Format-Items $bad)" }
         }
-        if ($records.Count -eq 0 -or $records[-1].RecordType -ne 'Completed') { $why += 'progress: expected a final Completed record' }
+        if ($updates.Count -gt 0 -and $records[-1].RecordType -ne 'Completed') { $why += 'progress: expected a final Completed record' }
     }
 
     if ($Case.ContainsKey('StderrMatch') -and (($r.Stderr -join "`n") -notmatch $Case.StderrMatch)) {

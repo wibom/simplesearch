@@ -21,7 +21,8 @@
 
     Anything that could not be searched is listed on stderr as a skipped item, and the search carries on:
         skipped <file|directory> (<reason>): <full path>
-    A progress bar shows the number of files scanned so far; it is never written to stdout or stderr.
+    A search that takes longer than a second shows a progress bar with the number of files scanned so far;
+    it is never written to stdout or stderr.
     The tool makes no network calls, writes no files and changes no settings.
 
     Exit codes: 0 = at least one hit, 1 = no hit, 2 = error.
@@ -534,16 +535,18 @@ if ($null -ne $cli.Include) {
     catch { Exit-WithError "invalid -Include pattern: $($_.Exception.Message)" }
 }
 
-# Progress: Write-Progress (drawn by the host, never on stdout or stderr), at most every $ProgressIntervalMs:
-# a Write-Progress call per file would cost more than the search on Windows PowerShell 5.1. The first file
-# always shows, so the bar appears at once; the current file shows which one a long read is stuck on.
+# Progress: Write-Progress (drawn by the host, never on stdout or stderr), only once the search has run for
+# $ProgressDelayMs (a quick search would just flash the bar), then at most every $ProgressIntervalMs: a
+# Write-Progress call per file would cost more than the search on Windows PowerShell 5.1. The current file
+# shows which one a long read is stuck on.
+$ProgressDelayMs = 1000
 $ProgressIntervalMs = 250
 $progressActivity = "Searching $rootPath"
 
 try {
     $script:hitCount = 0
     $script:scannedCount = 0
-    $script:nextProgressMs = 0
+    $script:nextProgressMs = $ProgressDelayMs
     $progressClock = [System.Diagnostics.Stopwatch]::StartNew()
     Get-CandidateFile $rootPath $namePatterns | ForEach-Object {
         $file = $_

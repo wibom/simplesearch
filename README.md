@@ -69,8 +69,8 @@ Prints the tool version.
   `encrypted, or in legacy .doc format`, `access denied`, `path too long` and `link, not followed`.
   When the tool runs inside a PowerShell session, these lines go straight to the console: `2>` does not
   catch them. To save them, run the tool as its own process from cmd.exe (see the examples).
-- **Progress**: a progress bar shows the number of files scanned so far. It never appears on stdout or
-  stderr.
+- **Progress**: a search that takes longer than a second shows a progress bar with the number of files
+  scanned so far. It never appears on stdout or stderr.
 
 | Exit code | Meaning |
 |-----------|---------|
