@@ -1,0 +1,5 @@
+# Real Word samples: local only, never committed
+tests/fixtures/real/
+
+# Build output (selftest bundle)
+dist/
