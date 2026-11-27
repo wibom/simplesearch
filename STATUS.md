@@ -2,8 +2,7 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Report header `bundle:` line (build time + payload SHA-256) | user | 2026-11-27 | Next 5.1 run: header must read `built 2026-11-27 15:45 UTC, payload SHA-256 C7D176BA…` (from `dist/simplesearch-selftest.ps1`) | — |
-| v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
+| v1 Windows acceptance + tag | agent | 2026-11-27 | Next session: record long-path + junction findings in research note, set version 1.0.0, rebuild bundle (new tool SHA); then user runs it on 5.1 (check `bundle:` header = build output; first run of that line), verifies README steps on server; on full pass tag + push v1.0.0 | #11 |
 
 ## Done recently
 
