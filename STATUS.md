@@ -2,10 +2,10 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Spec #1 (v1) | user | 2026-11-27 | All v1 children closed; decide whether to close #1 | #1 |
 
 ## Done recently
 
+- 2026-11-27: #1 (v1 spec) closed; nothing open. Idea not ticketed: `subst` drive as long-path workaround (untested)
 - 2026-11-27: #14 (long paths via `\\?\`) closed wontfix: documented limit, counted in summary; reopen if `path too long` is common
 - 2026-11-27: **v1.0.0 tagged + pushed** (70f75a6, tool SHA-256 `68447AC2…`); README steps pass on server; #11 closed
 - 2026-11-27: README hash check failed on server: copy had CRLF, repo LF → tool now stored CRLF byte for byte (`.gitattributes -text`), runner checks ASCII + CRLF; tool SHA-256 now `68447AC2…` (matches server copy); Docker 102 / 6 not run, bundle 101 / 7 (built 19:32 UTC)
