@@ -2,14 +2,14 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Design grilling (requirements) | user | 2026-11-27 | Confirm shared understanding + ADR yes/no | — |
-| Agent-skills setup + GLOSSARY.md | agent | 2026-11-27 | Commit, create 5 triage labels in Gitea | — |
-| Prior-art research | queue | 2026-11-27 | `/research` in background after confirm | — |
-| Spec + tickets | queue | 2026-11-27 | `/to-spec` → `/to-tickets` (Gitea) | — |
+| Prior-art research | agent | 2026-11-27 | Background agent writes `docs/research/prior-art-and-formats.md` | — |
+| Spec | agent | 2026-11-27 | Write after research (seam agreed: CLI only), publish to Gitea w/ `ready-for-agent` | — |
+| Tickets | queue | 2026-11-27 | `/to-tickets` from spec | — |
 | Docker test loop (pwsh 7) + selftest bundle | queue | 2026-11-27 | Build after tickets | — |
 | Real Word sample files | user | 2026-11-27 | Provide 3–5 non-sensitive .docx → `tests/fixtures/real/` | — |
 
 ## Done recently
 
+- 2026-11-27: Grilling done; GLOSSARY.md, ADR-0001 (test strategy), agent-skills setup committed
+- 2026-11-27: 5 triage labels created in Gitea
 - 2026-11-27: `git init`, remote `origin` → local Gitea `tools/simplesearch`, `main` pushed
-- 2026-11-27: Grilling rounds 1–3 done (decisions in GLOSSARY.md + upcoming spec)
