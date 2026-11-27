@@ -2,6 +2,7 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
+| Post-v1 ideas stub (simple guide → distribution + install guide; SPSS/SAS metadata on demand) | user | 2026-11-27 | Triage #15: split into tickets, simple-guide.md first | #15 |
 
 ## Done recently
 
