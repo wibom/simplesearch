@@ -2,12 +2,14 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 implementation | agent | 2026-11-27 | Start #8 (tracked deletions: second "original" string per paragraph) in a fresh session | #8 |
+| #8 Windows check | user | 2026-11-27 | Run `dist/simplesearch-selftest.ps1` on Windows 5.1 (expect 81 cases; tool SHA-256 528631FC…), paste output back | #8 |
+| v1 implementation | agent | 2026-11-27 | Next open ticket after #8 (check Gitea frontier) in a fresh session | — |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: #8 closed: tracked changes, each paragraph tested now + before (del/moveFrom vs ins/moveTo; ins-then-del text in neither); deleted/inserted paragraph marks not followed (known limit); Docker 75 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 68/68 PASS (Server 2019, sv-SE): #7 parts, properties, text boxes, field codes, Strict confirmed
 - 2026-11-27: #7 closed: headers, footers, footnotes, endnotes, comments, core props (title/subject/author/keywords; not app.xml), text box / field code / Strict cases; Docker 63 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 57/57 PASS (Server 2019, sv-SE): #4 long path ('path too long'), #6 Word reader, #5 encodings/binary/NFC all confirmed

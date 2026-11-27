@@ -6,7 +6,9 @@
     the search term within one line), one per line, on stdout. Letter case is ignored and the search
     term is taken literally. Word documents (.docx, .docm) are searched by their text, one paragraph being
     one line: body, headers, footers, footnotes, endnotes, comments and text boxes, plus the title, subject,
-    author and keywords properties (one line each); field codes are not text. Legacy .doc files and
+    author and keywords properties (one line each); field codes are not text. Under tracked changes, each
+    paragraph is searched as it is now and as it was before the changes (with deleted text, without inserted
+    text), never with deleted and inserted text mixed. Legacy .doc files and
     encrypted or damaged Word documents are skipped items. Hidden and system files are searched; Word's
     ~$ owner files are ignored.
     Every other file is a text file, searched line by line, unless it looks binary: a NUL byte in its first
@@ -273,10 +275,19 @@ function Test-CorePropertiesContainTerm($Entry, [string]$SearchTerm) {
 # True when one paragraph of the WordprocessingML part holds the search term. Paragraph buffers sit on a
 # stack: a paragraph nested in a text box neither merges with nor hides its host paragraph. Runs are joined;
 # tabs and manual line breaks stay inside the paragraph.
+# Tracked changes: a paragraph is tested in two versions, now (without deleted text) and before (without inserted
+# text), so deleted and inserted text never join into a phantom hit. Text both inserted and deleted (a reviewer's
+# insertion deleted by another) is in neither. A buffer pair is @(now, before); 'before' is created at the
+# paragraph's first tracked change, as a copy of 'now' so far, and stays $null in an unchanged paragraph (tested
+# once). A deleted or inserted paragraph mark is not followed: each w:p stays one paragraph in both versions.
+$DeletedRegions = @('del', 'moveFrom')
+$InsertedRegions = @('ins', 'moveTo')
 function Test-WordPartContainsTerm($Entry, [string]$SearchTerm) {
     $stream = $Entry.Open()
     $reader = New-XmlReader $stream
-    $paragraphs = New-Object 'System.Collections.Generic.Stack[System.Text.StringBuilder]'
+    $paragraphs = New-Object 'System.Collections.Generic.Stack[System.Text.StringBuilder[]]'
+    $deletedDepth = 0
+    $insertedDepth = 0
     try {
         [void]$reader.Read()
         while (-not $reader.EOF) {
@@ -286,19 +297,43 @@ function Test-WordPartContainsTerm($Entry, [string]$SearchTerm) {
                 # Properties hold no text, but w:pPr/w:tabs/w:tab defines tab stops.
                 if ($name -eq 'pPr' -or $name -eq 'rPr') { $reader.Skip(); continue }
                 if ($name -eq 'p') {
-                    if (-not $reader.IsEmptyElement) { $paragraphs.Push((New-Object System.Text.StringBuilder)) }
+                    if (-not $reader.IsEmptyElement) { $paragraphs.Push([System.Text.StringBuilder[]]@((New-Object System.Text.StringBuilder), $null)) }
                 }
+                # Only regions count: an empty w:del/w:ins (e.g. a tracked table row mark in w:trPr) has no end tag.
+                elseif ($DeletedRegions -ccontains $name) { if (-not $reader.IsEmptyElement) { $deletedDepth++ } }
+                elseif ($InsertedRegions -ccontains $name) { if (-not $reader.IsEmptyElement) { $insertedDepth++ } }
                 elseif ($paragraphs.Count -gt 0) {
-                    $paragraph = $paragraphs.Peek()
-                    if ($name -eq 't') { [void]$paragraph.Append($reader.ReadElementContentAsString()); continue }
-                    if ($name -eq 'tab' -or $name -eq 'ptab') { [void]$paragraph.Append("`t") }
-                    elseif ($name -eq 'br' -or $name -eq 'cr') { [void]$paragraph.Append("`n") }
-                    elseif ($name -eq 'noBreakHyphen') { [void]$paragraph.Append('-') }
+                    $text = $null
+                    $hasAdvanced = $false
+                    if ($name -eq 't' -or $name -eq 'delText') { $text = $reader.ReadElementContentAsString(); $hasAdvanced = $true }
+                    elseif ($name -eq 'tab' -or $name -eq 'ptab') { $text = "`t" }
+                    elseif ($name -eq 'br' -or $name -eq 'cr') { $text = "`n" }
+                    elseif ($name -eq 'noBreakHyphen') { $text = '-' }
+                    if ($null -ne $text) {
+                        $versions = $paragraphs.Peek()
+                        $isDeleted = $deletedDepth -gt 0 -or $name -eq 'delText'
+                        $isInserted = $insertedDepth -gt 0
+                        if (($isDeleted -or $isInserted) -and $null -eq $versions[1]) {
+                            $versions[1] = New-Object System.Text.StringBuilder($versions[0].ToString())
+                        }
+                        $now = $versions[0]
+                        $before = $versions[1]
+                        if (-not $isDeleted) { [void]$now.Append($text) }
+                        if ($null -ne $before -and -not $isInserted) { [void]$before.Append($text) }
+                    }
+                    if ($hasAdvanced) { continue }
                 }
             }
-            elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $inWordNamespace -and $reader.LocalName -eq 'p' -and $paragraphs.Count -gt 0) {
-                # Matching: see the note above Open-SharedFile.
-                if ($paragraphs.Pop().ToString().Normalize().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+            elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $inWordNamespace) {
+                $name = $reader.LocalName
+                if ($name -eq 'p' -and $paragraphs.Count -gt 0) {
+                    # Matching: see the note above Open-SharedFile.
+                    foreach ($version in $paragraphs.Pop()) {
+                        if ($null -ne $version -and $version.ToString().Normalize().IndexOf($SearchTerm, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+                    }
+                }
+                elseif ($DeletedRegions -ccontains $name -and $deletedDepth -gt 0) { $deletedDepth-- }
+                elseif ($InsertedRegions -ccontains $name -and $insertedDepth -gt 0) { $insertedDepth-- }
             }
             [void]$reader.Read()
         }

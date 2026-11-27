@@ -146,6 +146,30 @@
             Root = 'word-strict'; Term = 'strict body'; Hits = @('word-strict/strict.docx'); Skipped = @(); Exit = 0 }
         @{ Name = 'word: a Strict-namespace document header is searched'
             Root = 'word-strict'; Term = 'strict header'; Hits = @('word-strict/strict.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: a term only in deleted tracked text is a hit'
+            Root = 'word-tracked'; Term = 'hidden plan'; Hits = @('word-tracked/deleted.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: a term only in inserted tracked text is a hit'
+            Root = 'word-tracked'; Term = 'added plan'; Hits = @('word-tracked/inserted.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: a paragraph without its deleted text, or without its inserted text, is a hit'
+            Root = 'word-tracked'; Term = 'the plan'; Hits = @('word-tracked/deleted.docx', 'word-tracked/inserted.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: deleted text joined with the adjacent inserted text is not a hit'
+            Root = 'word-tracked'; Term = 'catdog'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'tracked: the old word of a replacement is a hit in the paragraph as it was before'
+            Root = 'word-tracked'; Term = 'a cat house'; Hits = @('word-tracked/replaced.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: the new word of a replacement is a hit in the paragraph as it is now'
+            Root = 'word-tracked'; Term = 'a dog house'; Hits = @('word-tracked/replaced.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: moved text is a hit where it was moved from'
+            Root = 'word-tracked'; Term = 'beta alpha gamma'; Hits = @('word-tracked/moved.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: moved text on both sides joined together is not a hit'
+            Root = 'word-tracked'; Term = 'alpha beta alpha'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'tracked: deleted text joined with adjacent text inserted and then deleted is not a hit'
+            Root = 'word-tracked'; Term = 'redblue'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'tracked: a paragraph as it was before is whole around text inserted and then deleted'
+            Root = 'word-tracked'; Term = 'a red car'; Hits = @('word-tracked/insdel.docx'); Skipped = @(); Exit = 0 }
+        @{ Name = 'tracked: the code of a deleted field is not a hit'
+            Root = 'word-tracked'; Term = 'HYPERLINK'; Hits = @(); Skipped = @(); Exit = 1 }
+        @{ Name = 'tracked: the displayed result of a deleted field is a hit'
+            Root = 'word-tracked'; Term = 'old link text'; Hits = @('word-tracked/delfield.docx'); Skipped = @(); Exit = 0 }
         @{ Name = 'error: missing search root exits 2 with a message'
             Root = 'does-not-exist'; Term = 'needle'; Hits = @(); Skipped = @(); Exit = 2; StderrMatch = 'search root' }
         @{ Name = 'error: empty search term exits 2 with a message'

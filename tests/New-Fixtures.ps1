@@ -292,3 +292,38 @@ foreach ($prop in @(
 # word-strict: a Strict-namespace document (body and header)
 Write-WordFixture 'word-strict/strict.docx' (New-Paragraph 'strict body text') -Namespace $wordStrictNs -Parts @{
     '/word/header1.xml' = @(($wmlTypePrefix + 'header+xml'), (New-WordPart 'hdr' (New-Paragraph 'strict header text') $wordStrictNs)) }
+
+# word-tracked: tracked changes. Each paragraph counts in two versions: as it is now (inserted text, no deleted
+# text) and as it was before (deleted text, no inserted text); the two never mix.
+# deleted: now 'the plan', before 'the hidden plan'
+Write-WordFixture 'word-tracked/deleted.docx' ('<w:p><w:r><w:t xml:space="preserve">the </w:t></w:r>' +
+    '<w:del w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:delText xml:space="preserve">hidden </w:delText></w:r></w:del>' +
+    '<w:r><w:t>plan</w:t></w:r></w:p>')
+# inserted: now 'the added plan', before 'the plan'
+Write-WordFixture 'word-tracked/inserted.docx' ('<w:p><w:r><w:t xml:space="preserve">the </w:t></w:r>' +
+    '<w:ins w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:t xml:space="preserve">added </w:t></w:r></w:ins>' +
+    '<w:r><w:t>plan</w:t></w:r></w:p>')
+# replaced: a word replaced as Word writes it, deletion then insertion: now 'a dog house', before 'a cat house';
+# the two joined ('catdog') is a phantom
+Write-WordFixture 'word-tracked/replaced.docx' ('<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r>' +
+    '<w:del w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:delText>cat</w:delText></w:r></w:del>' +
+    '<w:ins w:id="2" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:t>dog</w:t></w:r></w:ins>' +
+    '<w:r><w:t xml:space="preserve"> house</w:t></w:r></w:p>')
+# moved: a word moved within its paragraph (moved text is w:t on both sides): now 'alpha beta gamma',
+# before 'beta alpha gamma'; both sides joined ('alpha beta alpha') is a phantom
+Write-WordFixture 'word-tracked/moved.docx' ('<w:p>' +
+    '<w:moveTo w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:t xml:space="preserve">alpha </w:t></w:r></w:moveTo>' +
+    '<w:r><w:t xml:space="preserve">beta </w:t></w:r>' +
+    '<w:moveFrom w:id="2" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:t xml:space="preserve">alpha </w:t></w:r></w:moveFrom>' +
+    '<w:r><w:t>gamma</w:t></w:r></w:p>')
+# insdel: a word replaced ('red' -> 'blue'), then the new word deleted by another reviewer: now 'a  car', before
+# 'a red car'. Inserted-then-deleted text is in neither version, so it cannot join the deleted word ('redblue').
+Write-WordFixture 'word-tracked/insdel.docx' ('<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r>' +
+    '<w:del w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:r><w:delText>red</w:delText></w:r></w:del>' +
+    '<w:ins w:id="2" w:author="Reviewer" w:date="2026-11-27T10:00:00Z"><w:del w:id="3" w:author="Other" w:date="2026-11-27T11:00:00Z">' +
+    '<w:r><w:delText>blue</w:delText></w:r></w:del></w:ins><w:r><w:t xml:space="preserve"> car</w:t></w:r></w:p>')
+# delfield: a deleted complex field: its displayed result counts, its code (w:delInstrText) does not
+Write-WordFixture 'word-tracked/delfield.docx' ('<w:p><w:del w:id="1" w:author="Reviewer" w:date="2026-11-27T10:00:00Z">' +
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:delInstrText xml:space="preserve"> HYPERLINK "http://example.com/" </w:delInstrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:delText>old link text</w:delText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>' +
+    '</w:del></w:p>')
