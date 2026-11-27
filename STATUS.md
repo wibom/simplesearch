@@ -3,7 +3,7 @@
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
 | Long-path skip reason on 5.1 | queue | 2026-11-27 | Next Windows bundle run (any ticket): 'long path' case must PASS with reason 'path too long' | #4 |
-| v1 implementation | agent | 2026-11-27 | Pick next of #5–#6 | #5–#6 |
+| v1 implementation | agent | 2026-11-27 | Start #6 (Word body text) in a fresh session; #5 after | #5–#6 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
