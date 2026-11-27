@@ -2,12 +2,14 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| v1 implementation | agent | 2026-11-27 | Start #10 (progress, README, known limits; add the two #8 limits in its comments) in a fresh session | #10 |
+| #10 Windows 5.1 check | user | 2026-11-27 | Paste `dist/simplesearch-selftest.ps1` (106.9 KB, sha256 24CDB037…) on Windows 5.1, paste report back; watch the in-process progress case | #10 |
+| `-Term:-Path` doesn't work | user | 2026-11-27 | Triage #12: fix in-session form, try `--`, or accept limit + fix ADR-0002 | #12 |
 | Real Word sample cases | queue | 2026-11-27 | Samples in `tests/fixtures/real/` (gitignored); local cases file | #9 |
 | v1 Windows acceptance + tag | queue | 2026-11-27 | User runs full bundle on Windows 5.1 | #11 |
 
 ## Done recently
 
+- 2026-11-27: #10 closed: throttled Write-Progress (case via in-process run), README.md, help examples checked against README; Docker 77 pass / 6 not run; review found `-Term:-Path` broken → #12
 - 2026-11-27: Windows 5.1 round 80/80 PASS (Server 2019, sv-SE): #8 tracked changes confirmed (12 cases)
 - 2026-11-27: #8 closed: tracked changes, each paragraph tested now + before (del/moveFrom vs ins/moveTo; ins-then-del text in neither); deleted/inserted paragraph marks not followed (known limit); Docker 75 pass / 6 not run
 - 2026-11-27: Windows 5.1 round 68/68 PASS (Server 2019, sv-SE): #7 parts, properties, text boxes, field codes, Strict confirmed
