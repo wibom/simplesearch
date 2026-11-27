@@ -6,9 +6,10 @@
     edition as this one) and compares only external behaviour: hits on stdout (order-insensitive),
     skipped items on stderr, and the exit code. Must stay Windows PowerShell 5.1-compatible.
     -Only runs just the cases whose names match a wildcard pattern.
-    Fixtures are generated afresh unless -UseExistingFixtures (the self-test bundle ships them prebuilt);
-    fixtures a zip cannot hold (links, ACLs, attributes, long paths) are added at run time by
+    Fixtures are generated afresh (also by the self-test bundle, on the machine under test) unless
+    -UseExistingFixtures; links, ACLs, attributes and long paths are added afterwards by
     New-RuntimeFixtures.ps1 and undone at the end. Cases marked OnlyOn another platform are not run (NOT RUN line).
+    Real Word samples (gitignored, -RealRoot) run with their own local Cases.psd1 when present, else a NOT RUN line.
     The report starts with a header identifying the tool and environment (see ADR-0001).
     Exit code: 0 when every case passes, 1 otherwise.
 #>
@@ -18,6 +19,8 @@ param(
     [string]$Cases = (Join-Path $PSScriptRoot 'Cases.psd1'),
     [string]$FixtureRoot = (Join-Path ([IO.Path]::GetTempPath()) 'simplesearch-fixtures'),
     [switch]$UseExistingFixtures,
+    # Real Word-authored samples and their local Cases.psd1 (gitignored; may be absent). Case paths are relative to it.
+    [string]$RealRoot = (Join-Path (Join-Path $PSScriptRoot 'fixtures') 'real'),
     # Run only the cases whose names match this wildcard pattern (e.g. 'encodings*'), for a quick loop.
     [string]$Only = '*'
 )
@@ -129,16 +132,17 @@ function Test-SameItems([string[]]$Expected, [string[]]$Actual) {
     return $true
 }
 
-# The tool's syntax tree -> @{ Ast; Errors }.
-function Get-ToolAst {
+# A script's syntax tree (the tool's by default) -> @{ Ast; Errors }.
+function Get-ScriptAst([string]$Path = $Tool) {
     $tokens = $null; $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Tool, [ref]$tokens, [ref]$errors)
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
     return @{ Ast = $ast; Errors = $errors }
 }
 
-# Static check: the tool must parse, and (when the parser knows them) use no PowerShell 7-only syntax.
-function Test-ToolSyntax {
-    $parsed = Get-ToolAst
+# Static check: a script (the tool by default) must parse, and (when the parser knows them) use no
+# PowerShell 7-only syntax.
+function Test-ScriptSyntax([string]$Path = $Tool) {
+    $parsed = Get-ScriptAst $Path
     $ast = $parsed.Ast
     $problems = @($parsed.Errors | ForEach-Object { "parse error line $($_.Extent.StartLineNumber): $($_.Message)" })
     $sevenOnly = $ast.FindAll({
@@ -162,7 +166,7 @@ function Test-HelpExamplesInReadme {
     $readme = Join-Path (Split-Path -Parent $Tool) 'README.md'
     if (-not (Test-Path -LiteralPath $readme)) { return $null }
     $lines = @(Get-Content -LiteralPath $readme -Encoding UTF8 | ForEach-Object { $_.Trim() })
-    $help = (Get-ToolAst).Ast.GetHelpContent()
+    $help = (Get-ScriptAst).Ast.GetHelpContent()
     $problems = @()
     if (-not $help -or $help.Examples.Count -eq 0) { return @('no help examples found') }
     foreach ($example in $help.Examples) {
@@ -341,17 +345,39 @@ function Invoke-Case($Case, [string]$Base) {
 try {
     # Inside the try: whatever setup managed to create is undone in the finally, even if it then failed.
     & $runtimeFixtures -Root $FixtureRoot | ForEach-Object { Write-Output "note: $_" }
-    Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ToolSyntax)
+    Write-Result 'tool uses Windows PowerShell 5.1 syntax only' @(Test-ScriptSyntax)
+    # The generators run on the machine under test too (the bundle generates its fixtures there).
+    $generatorProblems = @('New-Fixtures.ps1', 'New-RuntimeFixtures.ps1' | ForEach-Object {
+            $name = $_
+            Test-ScriptSyntax (Join-Path $PSScriptRoot $name) | ForEach-Object { "${name}: $_" }
+        })
+    Write-Result 'fixture generators use Windows PowerShell 5.1 syntax only' $generatorProblems
     $readmeProblems = Test-HelpExamplesInReadme
     if ($null -eq $readmeProblems) { Write-NotRun 'help examples appear in the README' 'no README beside the tool' }
     else { Write-Result 'help examples appear in the README' @($readmeProblems) }
 
     $uncRoot = Get-UncFixtureRoot
-    foreach ($case in (Import-PowerShellDataFile -LiteralPath $Cases).Cases) {
+    # Each case with the root its paths are relative to: the generated fixtures, then the real samples.
+    $runs = @((Import-PowerShellDataFile -LiteralPath $Cases).Cases | ForEach-Object { @{ Case = $_; Base = $FixtureRoot } })
+    $realCases = Join-Path $RealRoot 'Cases.psd1'
+    $realMissing = $null
+    if (-not (Test-Path -LiteralPath $RealRoot -PathType Container)) { $realMissing = "no real-samples directory $RealRoot" }
+    elseif (-not (Test-Path -LiteralPath $realCases -PathType Leaf)) { $realMissing = "no Cases.psd1 in $RealRoot" }
+    if ($realMissing) { if ('real samples' -like $Only) { Write-NotRun 'real samples' $realMissing } }
+    else {
+        $runs += @((Import-PowerShellDataFile -LiteralPath $realCases).Cases | ForEach-Object {
+                $_.Name = 'real: ' + $_.Name
+                @{ Case = $_; Base = $RealRoot; Real = $true }
+            })
+    }
+    foreach ($run in $runs) {
+        $case = $run.Case
         if ($case.Name -notlike $Only) { continue }
         if ($case.OnlyOn -eq 'Windows' -and -not $onWindows) { Write-NotRun $case.Name 'Windows-only'; continue }
         if ($case.OnlyOn -eq 'Unix' -and $onWindows) { Write-NotRun $case.Name 'Unix-only'; continue }
-        $base = $FixtureRoot
+        $base = $run.Base
+        # The UNC root is the generated fixtures' root, seen through \\localhost\<drive>$.
+        if ($case.Unc -and $run.Real) { Write-Result $case.Name @('Unc does not apply to real cases'); continue }
         if ($case.Unc) {
             if (-not $uncRoot) { Write-NotRun $case.Name 'UNC root \\localhost\<drive>$ not available'; continue }
             $base = $uncRoot

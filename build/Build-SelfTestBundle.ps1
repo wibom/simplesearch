@@ -2,10 +2,12 @@
 .SYNOPSIS
     Builds the paste-able self-test bundle: dist/simplesearch-selftest.ps1.
 .DESCRIPTION
-    Stages the tool, the self-test runner, the case table and freshly generated fixtures, zips them
-    and embeds the zip as base64 in a small, readable bootstrap script. The bundle is ASCII only,
-    so pasting it into Notepad cannot change the embedded bytes; the report's SHA-256 then proves
-    which tool ran. Prints the tool's expected SHA-256 and the bundle size. See ADR-0001.
+    Stages the tool, the self-test runner, the case table, the fixture generators and, when tests/fixtures/real
+    holds a Cases.psd1, the real Word samples with their cases; zips them and embeds the zip as base64 in a small,
+    readable bootstrap script. The fixtures are generated on the machine under test (shipping them prebuilt would
+    not fit the ~200 KB paste budget beside the real samples). The bundle is ASCII only, so pasting it into Notepad
+    cannot change the embedded bytes; the report's SHA-256 then proves which tool ran. Prints the tool's expected
+    SHA-256 and the bundle size. See ADR-0001.
     Run in the Docker container (see tests/README.md).
 #>
 [CmdletBinding()]
@@ -29,7 +31,20 @@ try {
     Copy-Item -LiteralPath (Join-Path $tests 'Invoke-SelfTest.ps1') -Destination $stageTests
     Copy-Item -LiteralPath (Join-Path $tests 'Cases.psd1') -Destination $stageTests
     Copy-Item -LiteralPath (Join-Path $tests 'New-RuntimeFixtures.ps1') -Destination $stageTests
-    & (Join-Path $tests 'New-Fixtures.ps1') -Root (Join-Path $stage 'fixtures')
+    Copy-Item -LiteralPath (Join-Path $tests 'New-Fixtures.ps1') -Destination $stageTests
+
+    # Real samples, at the runner's default -RealRoot (tests/fixtures/real); Word owner files and dot files left out.
+    $real = Join-Path (Join-Path $tests 'fixtures') 'real'
+    $realNote = 'none (no tests/fixtures/real/Cases.psd1)'
+    if (Test-Path -LiteralPath (Join-Path $real 'Cases.psd1') -PathType Leaf) {
+        $realFiles = @(Get-ChildItem -LiteralPath $real -Recurse -File | Where-Object { $_.Name -notlike '~$*' -and $_.Name -notlike '.*' })
+        foreach ($file in $realFiles) {
+            $target = Join-Path (Join-Path (Join-Path $stageTests 'fixtures') 'real') $file.FullName.Substring($real.Length + 1)
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+        }
+        $realNote = '{0} file(s) incl. Cases.psd1' -f $realFiles.Count
+    }
 
     $zip = Join-Path $work 'payload.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
@@ -52,8 +67,8 @@ $bundle = @"
 
     Run under Windows PowerShell 5.1, from a console (not the ISE):
         powershell -NoProfile -File .\simplesearch-selftest.ps1
-    It extracts the tool, the self-test and its fixtures to a temporary directory, runs every case,
-    then removes the directory. Paste the whole output back.
+    It extracts the tool and the self-test to a temporary directory, generates the fixtures there,
+    runs every case, then removes the directory. Paste the whole output back.
 #>
 `$ErrorActionPreference = 'Stop'
 
@@ -70,7 +85,7 @@ try {
     [IO.File]::WriteAllBytes(`$zip, [Convert]::FromBase64String((`$payload -replace '\s', '')))
     `$root = Join-Path `$work 'bundle'
     [IO.Compression.ZipFile]::ExtractToDirectory(`$zip, `$root)
-    & (Join-Path (Join-Path `$root 'tests') 'Invoke-SelfTest.ps1') -FixtureRoot (Join-Path `$root 'fixtures') -UseExistingFixtures
+    & (Join-Path (Join-Path `$root 'tests') 'Invoke-SelfTest.ps1') -FixtureRoot (Join-Path `$root 'fixtures')
     `$exitCode = `$LASTEXITCODE
 }
 finally {
@@ -89,3 +104,4 @@ if ($size -gt 200KB) { Write-Warning ('bundle is {0:N0} KB, over the ~200 KB pas
 Write-Output ('bundle:  {0} ({1:N1} KB)' -f $OutFile, ($size / 1KB))
 Write-Output ('tool:    simplesearch {0}' -f $version)
 Write-Output ('sha256:  {0}' -f $sha)
+Write-Output ('real:    {0}' -f $realNote)
