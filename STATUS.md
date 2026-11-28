@@ -2,10 +2,12 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Post-v1 ideas stub (simple guide → distribution + install guide; SPSS/SAS metadata, PDF on demand) | user | 2026-11-27 | Triage #15: split into tickets, simple-guide.md first | #15 |
+| Simple guide for first-time users (`simple-guide.md`) | agent | 2026-11-28 | `/implement ticket #16` | #16 |
+| Post-v1 ideas stub (distribution + install guide after #16; SPSS/SAS metadata, PDF on demand) | user | 2026-11-27 | Split distribution into a ticket once #16 is done | #15 |
 
 ## Done recently
 
+- 2026-11-28: #15 triaged: simple guide split out to #16 (`ready-for-agent`); other ideas stay in #15
 - 2026-11-28: PDF section added to research note: no tool/library fits (install, AGPL, or PdfPig ~5.7 MB); own minimal extractor = high effort, medium risk; probe server PDFs first; open questions 8-13
 - 2026-11-27: #1 (v1 spec) closed; nothing open. Idea not ticketed: `subst` drive as long-path workaround (untested)
 - 2026-11-27: #14 (long paths via `\\?\`) closed wontfix: documented limit, counted in summary; reopen if `path too long` is common
