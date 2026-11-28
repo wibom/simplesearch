@@ -2,6 +2,7 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
+| PDF research section in `docs/research/prior-art-and-formats.md` (tools + build/adopt options) | agent | 2026-11-28 | Background agent writing; then review + commit | |
 | Post-v1 ideas stub (simple guide → distribution + install guide; SPSS/SAS metadata on demand) | user | 2026-11-27 | Triage #15: split into tickets, simple-guide.md first | #15 |
 
 ## Done recently
