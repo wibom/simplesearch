@@ -192,6 +192,31 @@ function Test-HelpExamplesInReadme {
     return , $problems
 }
 
+# Doc check: every '.\simplesearch.ps1 ...' line of the simple guide beside the tool parses and names only the
+# tool's own parameters (read from its $ParameterNames table), so a typo in the guide cannot slip through.
+# -> problems, or $null when there is no guide (the bundle ships none).
+function Test-SimpleGuideCommands {
+    $guide = Join-Path (Split-Path -Parent $Tool) 'simple-guide.md'
+    if (-not (Test-Path -LiteralPath $guide)) { return $null }
+    $table = (Get-ScriptAst).Ast.Find({ param($n)
+            $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$ParameterNames'
+        }, $true)
+    if (-not $table) { return @('no $ParameterNames table in the tool') }
+    $known = @($table.Right.Expression.SafeGetValue().Values)
+    $commands = @(Get-Content -LiteralPath $guide -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '.\simplesearch.ps1*' })
+    if ($commands.Count -eq 0) { return @('no .\simplesearch.ps1 commands in the guide') }
+    $problems = @()
+    foreach ($command in $commands) {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($command, [ref]$tokens, [ref]$errors)
+        if ($errors.Count -gt 0) { $problems += "does not parse: $command"; continue }
+        $problems += @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandParameterAst] }, $true) |
+                Where-Object { $_.Parent.GetCommandName() -eq '.\simplesearch.ps1' -and $known -notcontains $_.ParameterName } |
+                ForEach-Object { "unknown parameter -$($_.ParameterName): $command" })
+    }
+    return , $problems
+}
+
 function Get-OsBuild {
     $build = [Environment]::OSVersion.VersionString
     $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -423,6 +448,9 @@ try {
     $readmeProblems = Test-HelpExamplesInReadme
     if ($null -eq $readmeProblems) { Write-NotRun 'help examples appear in the README' 'no README beside the tool' }
     else { Write-Result 'help examples appear in the README' @($readmeProblems) }
+    $guideProblems = Test-SimpleGuideCommands
+    if ($null -eq $guideProblems) { Write-NotRun 'simple guide commands use the tool''s parameters' 'no simple-guide.md beside the tool' }
+    else { Write-Result 'simple guide commands use the tool''s parameters' @($guideProblems) }
 
     $uncRoot = Get-UncFixtureRoot
     # Each case with the root its paths are relative to: the generated fixtures, then the real samples.

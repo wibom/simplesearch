@@ -3,6 +3,8 @@
 Lists every file under a directory that contains a piece of text, including inside Word documents
 (.docx, .docm). One PowerShell script, nothing to install.
 
+New to PowerShell? Start with the [simple guide](simple-guide.md).
+
 It prints the full path of every file that holds the search term (a *hit*), one per line. Letter case is
 ignored and the term is taken literally (no wildcards, no regular expressions). The term must sit within
 one line of a text file, or one paragraph of a Word document.
@@ -142,8 +144,8 @@ What is not searched:
 - **Encrypted (password-protected) Word documents**: skipped items.
 - **SPSS (.sav, .zsav) and SAS (.sas7bdat) data**: binary, so skipped items. SPSS syntax (.sps) and SAS
   programs (.sas) are text files and are searched.
-- **Zip archives** are not opened, nor are other Office files (.xlsx, .pptx, .dotx): they are usually
-  skipped as binary.
+- **Zip archives** are not opened, nor are other Office files (.xlsx, .pptx, .dotx) or PDF files: they
+  are usually skipped as binary.
 - **UTF-16 or UTF-32 text without a BOM** looks binary and is skipped.
 - **Parts of Word documents**: glossary/building blocks, charts, SmartArt, embedded documents
   (alt-chunks) and embedded objects; field codes; properties other than title, subject, author and keywords.
