@@ -4,8 +4,16 @@ simplesearch finds every file in a folder (and all folders inside it) that conta
 including inside Word documents. It lists where those files are. It only reads; it never changes a file.
 
 This guide is for anyone who has never used PowerShell. All the details are in the [README](README.md).
+The *maintainer* is the colleague who keeps the shared copy of the tool on the server.
 
-## Get started (for the person who keeps the shared copy)
+> [!TIP]
+> **Reading this file.** It is written in Markdown, a plain-text format that looks best on GitHub: open
+> the guide's page there on a computer with internet (the maintainer has the link), or ask the
+> maintainer for a printed copy. In Notepad you see some marks instead: a line starting with `#` is a
+> heading, text between `**` is bold, and text between `` ` `` marks (or between lines of three of
+> them) is what you type in PowerShell, without the marks.
+
+## Get started (for the maintainer)
 
 **Already set up? Skip to [Using it](#using-it).**
 
@@ -37,8 +45,8 @@ If you copied the file in as a file instead of pasting it, Windows may block it;
 
 ## Using it
 
-The tool is in a shared folder on the server (for example `D:\Tools`). Ask whoever keeps it if you are
-not sure where.
+The tool is in a shared folder on the server (for example `D:\Tools`). Ask the maintainer if you are not
+sure where.
 
 **Open PowerShell in the tool's folder.** The easiest way: open the folder in File Explorer, click the
 address bar at the top, type `powershell` and press Enter. A PowerShell window opens, already in that folder.
@@ -110,7 +118,9 @@ To stop a long search, press **Ctrl+C**.
 
 How words are matched:
 
-- Capital and small letters count as the same (Å finds å), but a does not find å.
+- Capital and small letters count as the same: `report` finds `Report`, and `å` finds `Å`.
+- Letters with and without marks count as different letters: `Malmo` does not find `Malmö`, and `a`
+  does not find `å`.
 - The words are found exactly as you type them, including spaces.
 - The whole phrase must be on one line of a text file, or in one paragraph of a Word document. A line
   break made with Shift+Enter in Word also splits it.
@@ -155,7 +165,7 @@ The search still worked; it just tells you what it could not read, and why:
 - `link, not followed`: a folder that is only a link to another place.
 
 - **"... is not recognized ..."**: you are not in the tool's folder, or the `.\` is missing.
-- **"... is not digitally signed ..."**: ask whoever keeps the shared copy; the file needs unblocking.
-- **"... running scripts is disabled ..."**: scripts are switched off on this server. Ask whoever keeps
-  the shared copy; the server's administrator must allow them (see "Requirements" in the README).
+- **"... is not digitally signed ..."**: ask the maintainer; the file needs unblocking.
+- **"... running scripts is disabled ..."**: scripts are switched off on this server. Ask the maintainer;
+  the server's administrator must allow them (see "Requirements" in the README).
 - **"search root not found"**: check the folder name, and use quotes if it has spaces.
