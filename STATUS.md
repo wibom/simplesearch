@@ -2,11 +2,11 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| PDF research section in `docs/research/prior-art-and-formats.md` (tools + build/adopt options) | agent | 2026-11-28 | Background agent writing; then review + commit | |
 | Post-v1 ideas stub (simple guide → distribution + install guide; SPSS/SAS metadata on demand) | user | 2026-11-27 | Triage #15: split into tickets, simple-guide.md first | #15 |
 
 ## Done recently
 
+- 2026-11-28: PDF section added to research note: no tool/library fits (install, AGPL, or PdfPig ~5.7 MB); own minimal extractor = high effort, medium risk; probe server PDFs first; open questions 8-13
 - 2026-11-27: #1 (v1 spec) closed; nothing open. Idea not ticketed: `subst` drive as long-path workaround (untested)
 - 2026-11-27: #14 (long paths via `\\?\`) closed wontfix: documented limit, counted in summary; reopen if `path too long` is common
 - 2026-11-27: **v1.0.0 tagged + pushed** (70f75a6, tool SHA-256 `68447AC2…`); README steps pass on server; #11 closed

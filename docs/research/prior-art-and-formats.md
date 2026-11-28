@@ -1,6 +1,6 @@
 # Prior art, techniques and future formats
 
-Research for `simplesearch.ps1`. Researched 2026-11-27. Uses GLOSSARY terms (search root, search term, line, hit, text file, Word document, skipped file).
+Research for `simplesearch.ps1`. Researched 2026-11-27. PDF section researched 2026-11-28. Uses GLOSSARY terms (search root, search term, line, hit, text file, Word document, skipped file).
 Every claim links to its primary source. **[unverified]** means no primary source confirmed it.
 
 ## Summary
@@ -47,6 +47,11 @@ Every claim links to its primary source. **[unverified]** means no primary sourc
   - Good enough as a first step for uncompressed `.sav` and `.sas7bdat` files, and for `.sav` metadata.
   - Misses: data in ZSAV files (zero recall), RDC-compressed SAS files, and terms that cross an 8-byte chunk in bytecode-compressed `.sav` files.
 - **SPSS syntax `.sps` and SAS programs `.sas` are text files**, so the text-file path already covers them.
+- **PDF (future): build a minimal extractor ourselves; no tool or library fits.**
+  - pdftotext, pdfgrep, ripgrep-all and MuPDF need installing (GPL/AGPL). PdfPig (Apache-2.0) is ~5.7 MB of DLLs, about 38× the paste budget. `Windows.Data.Pdf` only renders pages to images.
+  - The format is fully specified (ISO 32000-1). Needed: object scan including object streams, Flate via `DeflateStream`, font decoding (ToUnicode, WinAnsi = 1252, MacRoman, Differences) and `Tj`/`TJ` text with lines grouped by baseline. High effort, medium risk.
+  - Measure the server's PDFs first (counts-only probe): the share of Identity-H, encrypted and scanned files decides the scope.
+- **PDF naive byte scan is almost useless:** content streams are Flate-compressed. Even inflated, bytes are font-specific (MacRoman `ä` = `0x8A`; Identity-H = glyph ids) and spaces are often implicit. Scanned (image-only) PDFs have no text → skipped item; OCR is out of scope.
 
 ## Q1 — Prior art and techniques
 
@@ -229,6 +234,86 @@ Sources: Shotwell/Cummins vignette (reverse-engineered, "lingering uncertainties
 
 Plain-text programs → text files; already covered by the BOM/UTF-8/1252 path.
 
+### PDF
+
+Format source: ISO 32000-1:2008 (PDF 1.7), from Adobe's free copy [pdf17]; § numbers below refer to it. PDF 2.0 (ISO 32000-2) was not read. "Observed" = local check on 2026-11-28 with Poppler 26.10 (`pdffonts`, `pdfinfo`) and a zlib inflate, on two files: Adobe's spec PDF itself, and a two-line text file printed to PDF by macOS (`cupsfilter`).
+
+**Existing tools:**
+
+| Candidate | Meets constraints? | Verdict |
+|---|---|---|
+| Windows Search + PDF IFilter | Index-based, like the Q1 row. The Windows Search service is disabled by default on Server 2016 ([wsearch-srv]); for 2019 **[unverified]**. Whether any PDF IFilter is registered by default on Server 2019 is **[unverified]**: no Microsoft page found says so. | **Reject.** |
+| `Windows.Data.Pdf` (WinRT) | "Contains classes for converting a page in a … PDF document to an image file" ([winrt-pdf]). `PdfDocument` has `PageCount`, `IsPasswordProtected`, `GetPage` and load methods (with password); no text members ([winrt-pdfdoc]). Windows 10 device family, `UniversalApiContract` v1. Calling WinRT async APIs from 5.1 **[unverified]**. | **Reject for text.** Only useful as the renderer for OCR. |
+| `Windows.Media.Ocr` | `RecognizeAsync(SoftwareBitmap)` returns lines, then words ([winrt-ocr]). `TryCreateFromUserProfileLanguages` returns null if no user language maps to an installed OCR language ([winrt-ocr-create]). Present on Server 2019, and with Swedish? **[unverified]** | **Defer.** The only built-in route for scanned PDFs; heavy. |
+| Adobe Acrobat IAC/OLE | Acrobat is an OLE automation server; "Acrobat Reader also supports IAC, but does not support OLE on Windows" ([acro-sdk]). Needs paid Acrobat installed. | **Reject** (dependency, like Word COM). |
+| `pdftotext` (Poppler) | Native binary, GPL-2 ([poppler-copying]). Default output is reading order with "hyphenation" undone; `-raw` keeps content-stream order; form feed between pages unless `-nopgbrk`. BUGS: for mangled font encodings "there is no way (short of OCR) to extract text" ([poppler-man]). | **Reject** (install). **Borrow** de-hyphenation and page breaks. |
+| pdfgrep | Poppler-based, GPL-2.0+ ([pdfgrep-repo]). Runs the pattern over each page's whole text (`page->text()`), `-n` prefixes the page number, `-l` lists files, `--password` decrypts; says "File does not contain text" for textless files ([pdfgrep-man], [pdfgrep-src]). | **Reject** (install). **Borrow** the "no text" report. |
+| ripgrep-all (`rga`) | Wraps ripgrep. Its PDF adapter "Uses pdftotext (from poppler-utils)" ([rga-readme]) and prefixes every output line with `Page N: `, counting form feeds ([rga-postproc]). AGPL-3 ([rga-license]). | **Reject.** **Borrow** line + page number. |
+| MuPDF / `mutool` | Native C library and tools, AGPL-3 ([mupdf-copying]). | **Reject.** |
+| PdfPig (.NET) | Apache-2.0 ([pdfpig-license]). Reads text and words ([pdfpig-readme]). Targets include `net462` ([pdfpig-csproj]). 0.1.16: the `net462` DLLs total ~5.7 MB, plus System.Memory, System.ValueTuple and Microsoft.Bcl.HashCode ([pdfpig-nuget], observed). Pre-1.0: "minor versions will change the public API without warning" ([pdfpig-readme]). | **Reject for embedding** (size). Best licence fit if a library is ever allowed. |
+| iText (.NET) | "dual licensed as AGPL/Commercial software" ([itext-dotnet]). | **Reject** (licence). |
+| PDFsharp | Current `LICENSE`: AGPL dual licence ([pdfsharp-license]). Text extraction isn't offered **[unverified]**. | **Reject.** |
+
+**Format facts for building it ourselves** ([pdf17]):
+- **File structure:**
+  - Header `%PDF-1.x`, a body of indirect objects (`12 0 obj … endobj`), a cross-reference table, a trailer and `startxref` (§7.5.2–7.5.5).
+  - Incremental updates append changed objects plus a new xref section; the old versions stay in the file (§7.5.6).
+  - PDF 1.5+: cross-reference *streams* (`/Type /XRef`, §7.5.8) and *object streams* (`/Type /ObjStm`) that pack many small objects into one compressed stream (§7.5.7). Flate streams may use a PNG/TIFF predictor (§7.4.4.4).
+  - Stream objects may never sit in an object stream (§7.5.7). So every content stream is visible at file level as `N G obj << … >> stream … endstream`; font dictionaries may not be.
+  - PdfPig rebuilds the xref "by a brute-force search" when needed ([pdfpig-readme]), so damaged xrefs occur in practice.
+- **Filters** (§7.4, Table 6):
+  - Text-capable: ASCIIHex, ASCII85, LZW, Flate (PDF 1.2+), RunLength. Image-only: CCITTFax, JBIG2, DCT, JPX. Filters cascade (`/Filter [/ASCII85Decode /LZWDecode]`).
+  - Flate is zlib (RFC 1950/1951, §7.4.4.1) → `DeflateStream` after the 2-byte header, as for ZSAV ([deflate], [rfc1950]). LZW, ASCII85, ASCIIHex and RunLength aren't in .NET; each is small to write.
+  - Observed: both samples use only FlateDecode for non-image streams (spec PDF: 943 Flate, 128 DCT, 4 CCITT). Which filters are common in general is **[unverified]**.
+- **Text operators** (§9.4):
+  - `BT`/`ET` enclose a text object; never nested (Table 107).
+  - Positioning: `Td`, `TD` (also sets leading), `Tm` (sets the matrix outright), `T*` (next line) (Table 108).
+  - Showing: `Tj` string; `'` = `T*` + `Tj`; `"` = set word and character spacing, then `'`; `TJ` = array of strings and numbers, each number a shift in thousandths of a text-space unit (Table 109).
+  - "The grouping of glyphs into strings has no significance", and strings "may be placed on the page in any order" (§9.4.3). So a word can be split over several `Tj`s or `TJ` elements (`[(A) 120 (W) 120 (A) 95 (Y again)] TJ`, Figure 46), and content order need not be reading order.
+  - Text can also sit in Form XObjects (drawn with `Do`) and in Type 3 glyphs (§9.4.1 note).
+- **Bytes → Unicode** (§9.10.2, in priority order):
+  1. A `/ToUnicode` CMap on the font: `beginbfchar`/`beginbfrange` map codes to UTF-16BE (§9.10.3).
+  2. A simple font with `MacRomanEncoding`, `WinAnsiEncoding` ("Windows Code Page 1252", Annex D Table D.1) or a `/Differences` array of standard glyph names → glyph name → Unicode via the Adobe Glyph List.
+  3. A composite font with a predefined CJK CMap → external `…-UCS2` CMaps.
+  - Otherwise "there is no way to determine what the character code represents" (§9.10.2). `Identity-H` strings are 2-byte glyph ids: "In the absence of a ToUnicode entry, no information would be available" (§9.10.3 Example 1).
+  - In a composite font, codes are 1 to 4 bytes long, as the CMap's codespace ranges say (§9.7.6.2). So the bytes can't be decoded without parsing the font.
+  - Observed: the spec PDF mixes WinAnsi fonts (no ToUnicode), an Identity-H font (with ToUnicode) and a Custom encoding (with ToUnicode). The macOS print uses one TrueType font with `MacRomanEncoding`, so `ä` is byte `0x8A`, not 1252's `0xE4`.
+- **Spaces and lines:**
+  - An untagged PDF needn't contain space characters: a gap may be only a `TJ` number or a new `Td`. Only Tagged PDF requires "the spacing characters that would be present to separate words" (§14.8.2.5). An extractor has to infer spaces from gaps, e.g. a gap wider than some fraction of the font size: a heuristic.
+  - PDF has no line or paragraph object. A practical "line" is a run of text on one baseline. Start a new one on `T*`, `'`, `"`, on `Td`/`TD` with a non-zero y offset, and on `Tm` with a different y. The observed macOS print uses one `BT … Tm … Tj ET` per line; whether other producers (e.g. Word's PDF export) do is **[unverified]**.
+  - A word hyphenated across lines, or text split by columns, is missed by a per-line test. pdftotext joins hyphenated words by default ([poppler-man]).
+- **Encryption** (§7.6):
+  - The Standard security handler uses RC4 (40–128-bit) or AES-128 (PDF 1.6+). The key comes from MD5 over the padded password (§7.6.3.3, Algorithm 2). "If the password string is empty …, meaning there is no user password, substitute the entire padding string", and Algorithm 6 lets a reader check for that and skip the password prompt (§7.6.3.4). So files with an empty user password open in any viewer without a prompt.
+  - Each object's key is derived from its object and generation numbers (Algorithm 1). Streams are encrypted after filtering, so decrypt first, then inflate (§7.6.2).
+  - AES-256 (revision 6, PDF 2.0) hashes with SHA-256/384/512 ([pdfjs-crypto]).
+  - .NET Framework has `Aes`, `MD5` and `SHA256/384/512`, but **no RC4**: `SymmetricAlgorithm`'s subclasses are Aes, DES, RC2, Rijndael and TripleDES ([symalg]). RC4 by hand is a few lines. Whether the MD5 class throws on a FIPS-enforcing server is **[unverified]**.
+  - Observed: Adobe's spec PDF is itself RC4-encrypted with an empty user password and copying disallowed; pdftotext extracts it without being asked for a password.
+- **Scanned PDFs:** pages that only draw images have no text operators, so there is nothing to extract without OCR ([poppler-man] BUGS; pdfgrep's "File does not contain text", [pdfgrep-src]). → Skipped item.
+- **Tagged PDF / ActualText:** a structure element or marked-content span may carry `/ActualText` that replaces the shown glyphs, e.g. hyphenated "Druk-" + "ker" → "Drucker" (§14.9.4). Tagged PDF also defines a logical order separate from content order (§14.8.2.3). An extractor that ignores tags still gets the shown glyphs.
+- **Text outside page content** (cf. Word properties and comments): the document information dictionary's Title, Author, Subject and Keywords (§14.3.3) are text strings in PDFDocEncoding, or UTF-16BE after the bytes `FE FF` (§7.9.2.2). Annotations, form fields and bookmarks are also text. All out of scope unless decided.
+
+**How other tools map "line" and hits:**
+- pdfgrep: a hit's location is the page (index or label); the pattern runs over the whole page text ([pdfgrep-man], [pdfgrep-src]).
+- ripgrep-all: a line is one pdftotext output line, labelled `Page N:` ([rga-postproc]).
+- pdftotext: lines come from layout analysis; default reading order, de-hyphenated ([poppler-man]).
+- For us: a line = one baseline, as above (closest to a text file's lines). Optionally also test each page's text with line breaks turned into spaces, like the second "before" view of Word paragraphs, to catch terms wrapped across lines. Hits stay file-level, so page numbers aren't needed.
+
+| Option | Effort | Risk | Fits constraints? |
+|---|---|---|---|
+| (a) Naive byte scan of the raw file | Trivial | Recall near zero on compressed files (below) | Yes |
+| (b) Inflate every Flate stream; test the string operands of `Tj`/`TJ`/`'`/`"` (TJ elements joined), decoded as 1252 | Low: stream finder, `DeflateStream`, string-literal parser | High and silent: misses Identity-H and custom encodings, MacRoman bytes, encrypted files, missing spaces; no line boundaries | Yes |
+| (c) Minimal extractor in PowerShell: brute-force `obj` scan plus object streams (xref optional), page tree, fonts (ToUnicode, standard encodings, Differences), decryption, text operators with baseline lines | High: tokenizer, CMap parser, Latin glyph-name table, RC4/AES, LZW/ASCII85 | Medium: the spec is public and complete; only spaces and lines are heuristic; damaged real-world files | Yes; est. 40–80 KB of script **[estimate]** |
+| (c') As (c), but as C# source inside the `.ps1`, compiled with `Add-Type -TypeDefinition` ([add-type51]) | As (c) | Compiles at every start; blocked in ConstrainedLanguage, where `Add-Type` "can't load arbitrary C# code" ([lang-modes]), but the tool's existing .NET calls need FullLanguage anyway. Faster byte parsing than PowerShell **[unverified, measure]** | Yes (ASCII, single file) |
+| (d) Call `pdftotext` if it's on PATH | Low | Absent unless someone installs it; GPL binary | **No** (install) |
+| (e) Embed PdfPig as base64 DLLs, loaded with `[Reflection.Assembly]::Load([byte[]])` ([asm-load]) | Low code | ~5.7 MB of DLLs → ~7.6 MB of base64: about 38× the ~200 KB paste budget (ADR-0001). Loading assemblies from memory may draw antivirus or AppLocker attention **[unverified]**. Pre-1.0 API | **No** (size) |
+| (f) `Windows.Data.Pdf` render + `Windows.Media.Ocr` | High: WinRT from 5.1, async calls, bitmaps | OCR quality; availability and languages on the server unknown | Scanned PDFs only **[unverified]** |
+
+**Naive byte scan:**
+- Observed: `grep` finds 0 matches for "simplesearch" in the macOS-printed PDF. After inflating its page stream, the line is plain to see: `(Hello world from simplesearch …) Tj`.
+- Even then, "Räksmörgås" is stored as `R\x8aksm\x9arg\x8cs` (MacRoman). A 1252 or UTF-8 scan misses every å/ä/ö, and Identity-H text contains no readable bytes at all.
+- Uncompressed PDFs are rare. In them, string escapes (`\(`, octal `\344`) and `TJ` splits still break matches.
+- Verdict: almost useless. Option (b) is the cheapest scan worth anything, and it fails silently, so don't ship it as a "PDF supported" claim.
+
 ## Open questions
 
 1. **Tracked deletions (`w:delText`):** count them, using the separate "original" paragraph string described above? Recommendation: yes. The text is still in the file, and the extra string avoids phantom matches.
@@ -238,6 +323,12 @@ Plain-text programs → text files; already covered by the BOM/UTF-8/1252 path.
 5. **5.1 junction behaviour:** **Answered:** the walker does not follow junctions on 5.1; each is reported as a skipped item (see [Windows 5.1 findings](#windows-51-findings-manual-loop)).
 6. **UTF-16 without a BOM** is classed as binary. Acceptable?
 7. **Future `.sav`/`.sas7bdat`:** search metadata only, or also data? And how should "line" map: one line per value or label?
+8. **PDF "line":** one baseline (proposed), or the whole page as pdfgrep does? Also test a page-wide view to catch terms wrapped across lines or hyphenated?
+9. **What do the server's PDFs look like?** Before choosing a scope, add a counts-only probe to the self-test bundle: producers, PDF versions, filters, object/xref streams, encryption (and empty user password), Identity-H fonts without ToUnicode, pages without text (scanned). No content leaves the server.
+10. **Encrypted PDFs with an empty user password:** decrypt them as viewers do (RC4 by hand, AES built in), or report them as skipped items? Ignore the "no copying" permission flag, as pdftotext does?
+11. **PDF text outside page content:** Info dictionary (Title/Author/Subject/Keywords, like the Word properties), annotations/comments, form fields, bookmarks. Include any of them? And text removed by an incremental update, which stays in the file (like tracked deletions)?
+12. **Windows facilities on the server:** is the Windows Search service enabled, and is a PDF IFilter registered? Do `Windows.Data.Pdf` and `Windows.Media.Ocr` load in 5.1, and is a Swedish OCR language available? These matter only if scanned PDFs must be searched.
+13. **`Add-Type` C# vs pure PowerShell for a PDF parser:** measure start-up cost (compile) against parse speed on 5.1 before choosing between (c) and (c').
 
 ## Sources
 
@@ -296,6 +387,33 @@ Plain-text programs → text files; already covered by the BOM/UTF-8/1252 path.
 - `readstat-rle`: <https://github.com/WizardMac/ReadStat/blob/master/src/sas/readstat_sas_rle.c>
 - `readstat-zsav`: <https://github.com/WizardMac/ReadStat/blob/master/src/spss/readstat_zsav_read.c>
 - `readstat-tree`: <https://github.com/WizardMac/ReadStat/tree/master/src/sas>
+- `pdf17`: <https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf> (ISO 32000-1:2008, Adobe's free copy)
+- `wsearch-srv`: <https://learn.microsoft.com/en-us/troubleshoot/windows-server/shell-experience/windows-search-is-disabled-by-default>
+- `winrt-pdf`: <https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf>
+- `winrt-pdfdoc`: <https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfdocument>
+- `winrt-ocr`: <https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine>
+- `winrt-ocr-create`: <https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine.trycreatefromuserprofilelanguages>
+- `acro-sdk`: <https://opensource.adobe.com/dc-acrobat-sdk-docs/library/overview/index.html> ("Interapplication communication", "Windows support")
+- `poppler-man`: <https://gitlab.freedesktop.org/poppler/poppler/-/blob/master/utils/pdftotext.1>
+- `poppler-copying`: <https://gitlab.freedesktop.org/poppler/poppler/-/blob/master/COPYING>
+- `pdfgrep-man`: <https://pdfgrep.org/doc.html>
+- `pdfgrep-src`: <https://gitlab.com/pdfgrep/pdfgrep/-/blob/master/src/search.cc>
+- `pdfgrep-repo`: <https://gitlab.com/pdfgrep/pdfgrep> (licence GPL-2.0+ per the project's metadata)
+- `rga-readme`: <https://github.com/phiresky/ripgrep-all>
+- `rga-postproc`: <https://github.com/phiresky/ripgrep-all/blob/master/src/adapters/postproc.rs> (`postprocpagebreaks`)
+- `rga-license`: <https://github.com/phiresky/ripgrep-all/blob/master/LICENSE.md>
+- `mupdf-copying`: <https://github.com/ArtifexSoftware/mupdf/blob/master/COPYING>
+- `pdfpig-readme`: <https://github.com/UglyToad/PdfPig>
+- `pdfpig-license`: <https://github.com/UglyToad/PdfPig/blob/master/LICENSE>
+- `pdfpig-csproj`: <https://github.com/UglyToad/PdfPig/blob/master/src/UglyToad.PdfPig/UglyToad.PdfPig.csproj>
+- `pdfpig-nuget`: <https://www.nuget.org/packages/PdfPig/0.1.16> (package `lib/net462` contents and dependencies)
+- `itext-dotnet`: <https://github.com/itext/itext-dotnet>
+- `pdfsharp-license`: <https://github.com/empira/PDFsharp/blob/master/LICENSE>
+- `pdfjs-crypto`: <https://github.com/mozilla/pdf.js/blob/master/src/core/crypto.js> (`PDF20`, revision 6)
+- `symalg`: <https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.symmetricalgorithm?view=netframework-4.8>
+- `add-type51`: <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-type?view=powershell-5.1>
+- `lang-modes`: <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1>
+- `asm-load`: <https://learn.microsoft.com/en-us/dotnet/api/system.reflection.assembly.load?view=netframework-4.8>
 
 <!-- link definitions -->
 [findstr]: https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/findstr
@@ -353,3 +471,30 @@ Plain-text programs → text files; already covered by the BOM/UTF-8/1252 path.
 [readstat-rle]: https://github.com/WizardMac/ReadStat/blob/master/src/sas/readstat_sas_rle.c
 [readstat-zsav]: https://github.com/WizardMac/ReadStat/blob/master/src/spss/readstat_zsav_read.c
 [readstat-tree]: https://github.com/WizardMac/ReadStat/tree/master/src/sas
+[pdf17]: https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf
+[wsearch-srv]: https://learn.microsoft.com/en-us/troubleshoot/windows-server/shell-experience/windows-search-is-disabled-by-default
+[winrt-pdf]: https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf
+[winrt-pdfdoc]: https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfdocument
+[winrt-ocr]: https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine
+[winrt-ocr-create]: https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine.trycreatefromuserprofilelanguages
+[acro-sdk]: https://opensource.adobe.com/dc-acrobat-sdk-docs/library/overview/index.html
+[poppler-man]: https://gitlab.freedesktop.org/poppler/poppler/-/blob/master/utils/pdftotext.1
+[poppler-copying]: https://gitlab.freedesktop.org/poppler/poppler/-/blob/master/COPYING
+[pdfgrep-man]: https://pdfgrep.org/doc.html
+[pdfgrep-src]: https://gitlab.com/pdfgrep/pdfgrep/-/blob/master/src/search.cc
+[pdfgrep-repo]: https://gitlab.com/pdfgrep/pdfgrep
+[rga-readme]: https://github.com/phiresky/ripgrep-all
+[rga-postproc]: https://github.com/phiresky/ripgrep-all/blob/master/src/adapters/postproc.rs
+[rga-license]: https://github.com/phiresky/ripgrep-all/blob/master/LICENSE.md
+[mupdf-copying]: https://github.com/ArtifexSoftware/mupdf/blob/master/COPYING
+[pdfpig-readme]: https://github.com/UglyToad/PdfPig
+[pdfpig-license]: https://github.com/UglyToad/PdfPig/blob/master/LICENSE
+[pdfpig-csproj]: https://github.com/UglyToad/PdfPig/blob/master/src/UglyToad.PdfPig/UglyToad.PdfPig.csproj
+[pdfpig-nuget]: https://www.nuget.org/packages/PdfPig/0.1.16
+[itext-dotnet]: https://github.com/itext/itext-dotnet
+[pdfsharp-license]: https://github.com/empira/PDFsharp/blob/master/LICENSE
+[pdfjs-crypto]: https://github.com/mozilla/pdf.js/blob/master/src/core/crypto.js
+[symalg]: https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.symmetricalgorithm?view=netframework-4.8
+[add-type51]: https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-type?view=powershell-5.1
+[lang-modes]: https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1
+[asm-load]: https://learn.microsoft.com/en-us/dotnet/api/system.reflection.assembly.load?view=netframework-4.8
