@@ -1,4 +1,5 @@
-# Real Word samples: local only, never committed
+# Real-world test files (e.g. Word documents from actual use), with their own Cases.psd1: put them here
+# as appropriate. They stay local and are never committed (see tests/README.md, "Real Word samples").
 tests/fixtures/real/
 
 # Build output (selftest bundle)

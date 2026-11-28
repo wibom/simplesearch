@@ -8,8 +8,8 @@ The *maintainer* is the colleague who keeps the shared copy of the tool on the s
 
 > [!TIP]
 > **Reading this file.** It is written in Markdown, a plain-text format that looks best on GitHub: open
-> the guide's page there on a computer with internet (the maintainer has the link), or ask the
-> maintainer for a printed copy. In Notepad you see some marks instead: a line starting with `#` is a
+> <https://github.com/wibom/simplesearch/blob/main/simple-guide.md> on a computer with internet, or ask
+> the maintainer for a printed copy. In Notepad you see some marks instead: a line starting with `#` is a
 > heading, text between `**` is bold, and text between `` ` `` marks (or between lines of three of
 > them) is what you type in PowerShell, without the marks.
 
@@ -22,7 +22,8 @@ the top of the drive where the team keeps its work files, for example `D:\Tools`
 C: drive, use `C:\Tools`. Avoid Downloads, the Desktop and Program Files (Program Files needs
 administrator rights to change).
 
-1. On your own computer, download `simplesearch.ps1` from the release page and open it in Notepad.
+1. On your own computer, download `simplesearch.ps1` from the latest release,
+   <https://github.com/wibom/simplesearch/releases/latest>, and open it in Notepad.
    Press **Ctrl+A** (select all), then **Ctrl+C** (copy).
 2. On the server, open Notepad and paste (**Ctrl+V**). Choose **File > Save As**, go to the `Tools`
    folder, set **Save as type** to **All files**, and name it `simplesearch.ps1`.

@@ -98,7 +98,8 @@ Prints the tool version.
 
 ## Installing
 
-Copy `simplesearch.ps1` (and this README) to any directory, e.g. `C:\tools`. Nothing else is needed.
+Download `simplesearch.ps1` from the [latest release](https://github.com/wibom/simplesearch/releases/latest)
+and copy it (and this README) to any directory, e.g. `C:\tools`. Nothing else is needed.
 
 **Verify the copy.** Compare its SHA-256 with the one published with the release (its git tag):
 
@@ -185,3 +186,12 @@ Command line:
 - When the tool runs as its own process (`powershell -File ...` from cmd.exe or another program), hits are
   printed in the console's code page (e.g. 850). Characters outside it (e.g. €, Chinese) print as `?`.
   Piping inside PowerShell is not affected.
+
+## Development
+
+Issues and specs are kept in a private tracker, so `#N` references in commits and docs do not refer to
+GitHub issues. Tests: see [tests/README.md](tests/README.md).
+
+## Licence
+
+[MIT](LICENSE)
