@@ -22,9 +22,12 @@ the top of the drive where the team keeps its work files, for example `D:\Tools`
 C: drive, use `C:\Tools`. Avoid Downloads, the Desktop and Program Files (Program Files needs
 administrator rights to change).
 
-1. On your own computer, download `simplesearch.ps1` from the latest release,
-   <https://github.com/wibom/simplesearch/releases/latest>, and open it in Notepad.
-   Press **Ctrl+A** (select all), then **Ctrl+C** (copy).
+1. On your own computer, open the latest release: <https://github.com/wibom/simplesearch/releases/latest>.
+   - Scroll down to **Assets** and click `simplesearch.ps1` to download it (not the "Source code" files).
+     If the browser warns about the file, choose **Keep**.
+   - Note the SHA-256 shown on the page; you need it in step 3.
+   - Open your Downloads folder, right-click `simplesearch.ps1` and choose **Open with > Notepad**.
+   - Press **Ctrl+A** (select all), then **Ctrl+C** (copy).
 2. On the server, open Notepad and paste (**Ctrl+V**). Choose **File > Save As**, go to the `Tools`
    folder, set **Save as type** to **All files**, and name it `simplesearch.ps1`.
 3. Check the copy: open PowerShell in the `Tools` folder (see [Using it](#using-it)) and run the line
