@@ -2,11 +2,11 @@
 
 | Item | Waiting on | Since | Next | Tickets |
 |------|-----------|-------|------|---------|
-| Simple guide for first-time users (`simple-guide.md`) | user | 2026-11-28 | Try every command in the guide on the server, report back; then close #16 | #16 |
 | Post-v1 ideas stub (SPSS/SAS metadata, PDF on demand; distribution done) | user | 2026-11-27 | Nothing until users ask; then split the wanted idea into a ticket | #15 |
 
 ## Done recently
 
+- 2026-11-28: #16 closed: guide commands spot-checked on server (a selection, all as expected; not every command tried)
 - 2026-11-28: **Published on GitHub**: github.com/wibom/simplesearch (public, MIT, issues off; remote `github`, Gitea stays origin); release v1.0.0 with tool + SHA-256 (download checked); guide/README link to releases/latest
 - 2026-11-28: #16 built: `simple-guide.md` (maintainer set-up via Notepad paste + hash check, opening PowerShell, examples, searched / not searched, tips, error help), README links it (+ PDF in Known limits); runner checks the guide's commands use the tool's parameters; Docker 103 pass / 6 not run; boxes 1-6 ticked
 - 2026-11-28: Distribution decided: public GitHub Releases + one shared copy on the (offline) server kept by one named colleague; #16 guide split into maintainer set-up + usage; recorded in #15/#16
